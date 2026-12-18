@@ -7,7 +7,10 @@ enum ArchiveTheme {
     static let accent        = Color(hex: "#c8973a") // gold
     static let accent2       = Color(hex: "#8b2635") // crimson
     static let textPrimary   = Color(hex: "#e8dcc8")
-    static let textMuted     = Color(hex: "#6b5d4a")
+    // Secondary text. Was #6b5d4a, which is 3.1:1 against the background:
+    // under the 4.5:1 minimum for text, and unreadable at small sizes from a
+    // sofa. This keeps the same warm hue at 4.8:1 (4.6:1 on `surface`).
+    static let textMuted     = Color(hex: "#8a7a63")
     static let border        = Color(hex: "#2a2218")
 
     // MARK: - Typography
@@ -23,6 +26,23 @@ enum ArchiveTheme {
         .custom("CourierPrime-Regular", size: size)
     }
 
+    // MARK: - Type scale
+    // tvOS is read from across a room. Apple's smallest system text style on
+    // tvOS (caption2) is 23pt; much of this app's secondary text was set at
+    // 9-16pt, which is legible on a laptop and not from a sofa. These are the
+    // floors to use instead of ad hoc sizes.
+
+    /// Letterspaced uppercase labels and metadata lines: section labels,
+    /// counts, card meta, footers. The smallest size for text people read.
+    static let captionSize: CGFloat = 22
+    /// Supporting sentences: empty states, errors, banners.
+    static let calloutSize: CGFloat = 24
+    /// Badges overlaid on a 220pt poster, where width is the constraint.
+    /// Decorative chrome only; anything people need to read goes elsewhere.
+    static let badgeSize: CGFloat = 15
+
+    static func captionFont() -> Font { monoFont(size: captionSize) }
+    static func calloutFont() -> Font { monoFont(size: calloutSize) }
     // MARK: - Card background (from archive.html --card-bg)
     static let cardBg = Color(hex: "#1a1510")
 

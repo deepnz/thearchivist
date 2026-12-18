@@ -84,19 +84,16 @@ final class CloudKitService: ObservableObject {
         }
     }
 
-    func itemExists(iTunesID: String) async throws -> Bool {
-        let pred = NSPredicate(format: "iTunesID == %@", iTunesID)
-        let query = CKQuery(recordType: LibraryItem.recordType, predicate: pred)
-        let (results, _) = try await db.records(matching: query, resultsLimit: 1)
-        return !results.isEmpty
-    }
-
     // MARK: - LibraryCounter
 
     private let counterRecordID = CKRecord.ID(recordName: "library-counter")
 
     func nextCatalogID(type: MediaType) async -> String {
-        for attempt in 0..<3 {
+        // The wait before each retry. There is none after the last attempt:
+        // only the fallback follows it, and waiting there held up the add by
+        // another two seconds for nothing.
+        let backoff: [UInt64] = [500_000_000, 1_000_000_000]
+        for attempt in 0...backoff.count {
             do {
                 let counter = (try? await db.record(for: counterRecordID))
                     ?? CKRecord(recordType: "LibraryCounter", recordID: counterRecordID)
@@ -119,9 +116,9 @@ final class CloudKitService: ObservableObject {
                 }
                 return Self.formatCatalogID(type: type, count: next)
             } catch {
-                // Conflict — wait with exponential backoff then retry
-                let delay: UInt64 = [500_000_000, 1_000_000_000, 2_000_000_000][attempt]
-                try? await Task.sleep(nanoseconds: delay)
+                // Conflict — wait with exponential backoff then retry.
+                guard attempt < backoff.count else { break }
+                try? await Task.sleep(nanoseconds: backoff[attempt])
             }
         }
         // All retries lost the race or CloudKit was unreachable. The item is

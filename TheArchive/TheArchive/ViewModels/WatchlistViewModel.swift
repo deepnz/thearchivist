@@ -17,7 +17,12 @@ final class WatchlistViewModel: ObservableObject {
                 if let idx = watchlists.firstIndex(where: { $0.id == list.id }) {
                     watchlists[idx] = pruned
                 }
-                try? await ck.saveWatchlist(pruned)
+                // Keep the saved record so the next edit to this list is an
+                // update carrying the server's change tag.
+                if let saved = try? await ck.saveWatchlist(pruned),
+                   let idx = watchlists.firstIndex(where: { $0.id == saved.id }) {
+                    watchlists[idx] = saved
+                }
             }
         }
     }

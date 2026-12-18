@@ -62,9 +62,10 @@ final class CloudKitService: ObservableObject {
     func saveItem(_ item: LibraryItem) async throws -> LibraryItem {
         let record = item.toCKRecord()
         do {
-            try await db.save(record)
+            // Keep the record the server returns, not the one sent: it is the
+            // one carrying the change tag the next save has to present.
             var saved = item
-            saved.ckRecord = record
+            saved.ckRecord = try await db.save(record)
             return saved
         } catch {
             AppEventLog.record(.saveItemFailure, error: error,
@@ -153,9 +154,8 @@ final class CloudKitService: ObservableObject {
     func saveWatchlist(_ list: Watchlist) async throws -> Watchlist {
         let record = list.toCKRecord()
         do {
-            try await db.save(record)
             var saved = list
-            saved.ckRecord = record
+            saved.ckRecord = try await db.save(record)
             return saved
         } catch {
             AppEventLog.record(.saveWatchlistFailure, error: error, context: list.name)

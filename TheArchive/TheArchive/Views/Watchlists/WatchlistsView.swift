@@ -386,7 +386,9 @@ struct WatchlistsView: View {
         var updated = watchlistVM.watchlists[idx]
         updated.name = name
         watchlistVM.watchlists[idx] = updated
-        Task { try? await ck.saveWatchlist(updated) }
+        // Through persistList, like every other list edit, so the saved record
+        // is kept and a later edit is not rejected as a stale insert.
+        Task { await persistList(updated) }
         listToRename = nil
     }
 

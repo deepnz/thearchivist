@@ -1,10 +1,13 @@
 import Foundation
 
-struct iTunesSearchResponse: Decodable {
+// Nonisolated so the responses can be decoded anywhere: under the target's
+// default main-actor isolation their Decodable conformances were usable only
+// on the main actor.
+nonisolated struct iTunesSearchResponse: Decodable {
     let results: [iTunesResult]
 }
 
-struct iTunesResult: Identifiable, Decodable {
+nonisolated struct iTunesResult: Identifiable, Decodable {
     let id: String           // derived from trackId or collectionId
     let title: String
     let year: Int

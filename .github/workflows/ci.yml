@@ -56,6 +56,9 @@ jobs:
           xcrun simctl list devices | grep "$udid"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
+      # Parallel testing clones the simulator, and a clone that is still
+      # booting can refuse to launch the test host. The suite takes seconds,
+      # so one simulator costs nothing and removes that failure mode.
       - name: Build and test
         run: |
           set -o pipefail
@@ -64,6 +67,7 @@ jobs:
             -scheme TheArchive \
             -configuration Debug \
             -destination "id=${{ steps.sim.outputs.udid }}" \
+            -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/TheArchive.xcresult" \
             | tee "$RUNNER_TEMP/xcodebuild.log" \
             | grep -E "(warning|error):|Test Suite|Test Case .* (passed|failed)|Executed|\*\* (BUILD|TEST)" || true
@@ -91,7 +95,10 @@ jobs:
               | jq -r '"Passed: \(.passedTests), failed: \(.failedTests), skipped: \(.skippedTests)"' || true
           } >> "$GITHUB_STEP_SUMMARY"
           # Also print to the log, which is readable without the summary page.
-          jq -r '.warnings[]? | "warning: \(.sourceURL // "" | sub("^file://[^#]*/TheArchive/"; "")) \(.message)"' "$RUNNER_TEMP/build.json" | sort -u
+          echo "Warnings: $(jq '.warningCount' "$RUNNER_TEMP/build.json"), errors: $(jq '.errorCount' "$RUNNER_TEMP/build.json")"
+          jq -r '.warnings[]? | "warning: \(.sourceURL // "" | sub("^file://[^#]*/TheArchive/"; "") | sub("#.*$"; "")) \(.message)"' "$RUNNER_TEMP/build.json" | sort -u
+          xcrun xcresulttool get test-results summary --path "$bundle" \
+            | jq -r '"Passed: \(.passedTests), failed: \(.failedTests), skipped: \(.skippedTests)"' || true
 
       - name: Upload result bundle
         if: failure()

@@ -77,7 +77,7 @@ final class SearchViewModel: ObservableObject {
     /// catalogue video — see `CheapChartsService` for what it does return.
     /// Lookup is still Apple's, so the stored artwork, title and deep link
     /// continue to agree with the store.
-    func search(existingIDs: Set<String>) async {
+    func search() async {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
         isSearching = true

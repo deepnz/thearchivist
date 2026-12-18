@@ -12,15 +12,8 @@ struct PosterCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Poster (ports .card-poster + .card-poster-overlay + .card-catalog + .card-genre-tag + .card-poster-title)
             ZStack {
-                AsyncImage(url: URL(string: item.artworkURL)) { phase in
-                    if let img = phase.image {
-                        img.resizable().scaledToFill()
-                    } else {
-                        ArchiveTheme.posterGradient(for: item.title)
-                    }
-                }
-                .frame(width: 220, height: 330)
-                .clipped()
+                PosterImage(artworkURL: item.artworkURL, title: item.title,
+                            size: CGSize(width: 220, height: 330))
 
                 // Bottom-up gradient so overlaid title is readable (HTML .card-poster-overlay)
                 LinearGradient(

@@ -1,10 +1,13 @@
 import Foundation
 
-struct iTunesSearchResponse: Decodable {
+// Nonisolated so the responses can be decoded anywhere: under the target's
+// default main-actor isolation their Decodable conformances were usable only
+// on the main actor.
+nonisolated struct iTunesSearchResponse: Decodable {
     let results: [iTunesResult]
 }
 
-struct iTunesResult: Identifiable, Decodable {
+nonisolated struct iTunesResult: Identifiable, Decodable {
     let id: String           // derived from trackId or collectionId
     let title: String
     let year: Int
@@ -78,13 +81,8 @@ struct iTunesResult: Identifiable, Decodable {
                 forKey: .trackName, in: c, debugDescription: "Record has no title")
         }
 
-        // Year from releaseDate
-        let releaseDateString = try c.decodeIfPresent(String.self, forKey: .releaseDate) ?? ""
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        let date = formatter.date(from: releaseDateString)
-        let calendar = Calendar.current
-        year = date.map { calendar.component(.year, from: $0) } ?? 0
+        let releaseDate = try c.decodeIfPresent(String.self, forKey: .releaseDate) ?? ""
+        year = Self.year(fromReleaseDate: releaseDate)
 
         genre = try c.decodeIfPresent(String.self, forKey: .primaryGenreName)
 
@@ -93,5 +91,22 @@ struct iTunesResult: Identifiable, Decodable {
         artworkURL = rawArtwork
             .replacingOccurrences(of: "100x100bb", with: "600x900bb")
             .replacingOccurrences(of: "100x100", with: "600x900")
+    }
+
+    /// The release year, or 0 when the record has no usable date.
+    ///
+    /// Read from the leading digits rather than by parsing the timestamp. The
+    /// parse took the year in the device's time zone, so a release dated
+    /// "2000-01-01T00:00:00Z" showed as 1999 anywhere west of Greenwich. The
+    /// store writes a calendar date as a UTC timestamp, so the date as written
+    /// is the one to keep. It also saves building an ISO8601DateFormatter for
+    /// every record decoded.
+    nonisolated static func year(fromReleaseDate date: String) -> Int {
+        let digits = date.prefix(4)
+        guard digits.count == 4,
+              digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let year = Int(digits)
+        else { return 0 }
+        return year
     }
 }

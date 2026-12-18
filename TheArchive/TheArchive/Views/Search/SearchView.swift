@@ -51,7 +51,7 @@ struct SearchView: View {
                     .padding(.horizontal, 40)
                     .padding(.top, 20)
                     .onSubmit {
-                        Task { await searchVM.search(existingIDs: Set(libraryVM.items.map(\.iTunesID))) }
+                        Task { await searchVM.search() }
                     }
 
                 // Error / empty state
@@ -98,15 +98,8 @@ struct SearchView: View {
 
     private func searchCard(_ result: iTunesResult) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            AsyncImage(url: URL(string: result.artworkURL)) { phase in
-                if let img = phase.image {
-                    img.resizable().scaledToFill()
-                } else {
-                    ArchiveTheme.posterGradient(for: result.title)
-                }
-            }
-            .frame(width: 220, height: 330)
-            .clipped()
+            PosterImage(artworkURL: result.artworkURL, title: result.title,
+                        size: CGSize(width: 220, height: 330))
             .cornerRadius(6)
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(ArchiveTheme.border, lineWidth: 1))
 

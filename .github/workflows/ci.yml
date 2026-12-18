@@ -1,0 +1,102 @@
+name: CI
+
+# Builds the app and runs the unit tests on an Apple TV simulator, so a change
+# that breaks the build or a test is caught on the pull request rather than at
+# archive time. Simulator builds need no signing identity or secrets.
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test (tvOS Simulator)
+    # App Store Connect only accepts builds from Xcode 26 and the tvOS 26 SDK,
+    # and the project file is Xcode 26 format, so CI uses the same toolchain.
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes tvOS
+
+      # Simulator names change between Xcode releases ("Apple TV", "Apple TV
+      # 4K (3rd generation)"), so pick whichever Apple TV device the image has
+      # rather than hardcoding a name that a runner update can break.
+      - name: Pick an Apple TV simulator
+        id: sim
+        run: |
+          pick() {
+            xcrun simctl list devices available -j \
+              | jq -r '[.devices | to_entries[]
+                        | select(.key | test("tvOS"))
+                        | .value[]
+                        | select(.name | startswith("Apple TV"))]
+                       | last | .udid // empty'
+          }
+          udid=$(pick)
+          if [ -z "$udid" ]; then
+            echo "No Apple TV simulator on this image; downloading the tvOS platform."
+            xcodebuild -downloadPlatform tvOS
+            udid=$(pick)
+          fi
+          if [ -z "$udid" ]; then
+            echo "::error::No Apple TV simulator available"
+            exit 1
+          fi
+          xcrun simctl list devices | grep "$udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project TheArchive/TheArchive.xcodeproj \
+            -scheme TheArchive \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath "$RUNNER_TEMP/TheArchive.xcresult" \
+            | tee "$RUNNER_TEMP/xcodebuild.log" \
+            | grep -E "(warning|error):|Test Suite|Test Case .* (passed|failed)|Executed|\*\* (BUILD|TEST)" || true
+          # grep exits 1 when nothing matches; the real status is xcodebuild's.
+          exit "${PIPESTATUS[0]}"
+
+      # Lists every compiler warning and the test totals on the run's summary
+      # page, so a new warning is visible without downloading the log.
+      - name: Summarise warnings and tests
+        if: always()
+        run: |
+          bundle="$RUNNER_TEMP/TheArchive.xcresult"
+          [ -d "$bundle" ] || { echo "No result bundle"; exit 0; }
+          xcrun xcresulttool get build-results --path "$bundle" > "$RUNNER_TEMP/build.json" || exit 0
+          {
+            echo "## Build"
+            echo
+            echo "Warnings: $(jq '.warningCount' "$RUNNER_TEMP/build.json"), errors: $(jq '.errorCount' "$RUNNER_TEMP/build.json")"
+            echo
+            jq -r '.warnings[]? | "- `\(.sourceURL // "" | sub("^file://[^#]*/TheArchive/"; "") | sub("#.*$"; ""))` \(.message)"' "$RUNNER_TEMP/build.json" | sort -u
+            echo
+            echo "## Tests"
+            echo
+            xcrun xcresulttool get test-results summary --path "$bundle" \
+              | jq -r '"Passed: \(.passedTests), failed: \(.failedTests), skipped: \(.skippedTests)"' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Also print to the log, which is readable without the summary page.
+          jq -r '.warnings[]? | "warning: \(.sourceURL // "" | sub("^file://[^#]*/TheArchive/"; "")) \(.message)"' "$RUNNER_TEMP/build.json" | sort -u
+
+      - name: Upload result bundle
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheArchive-xcresult
+          path: ${{ runner.temp }}/TheArchive.xcresult
+          retention-days: 7

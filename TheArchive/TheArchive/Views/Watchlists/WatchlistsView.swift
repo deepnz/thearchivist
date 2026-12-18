@@ -16,8 +16,6 @@ struct WatchlistsView: View {
     /// scrolling the list updates the detail pane without a separate click.
     @FocusState private var focusedListID: String?
 
-    private let columns = [GridItem(.adaptive(minimum: 220), spacing: 16)]
-
     /// Wide enough for the longest expected list name at 18pt Courier Prime.
     private let sidebarWidth: CGFloat = 420
 
@@ -45,6 +43,10 @@ struct WatchlistsView: View {
                             .background(ArchiveTheme.accent)
                             .cornerRadius(6)
                     }
+                    // Was the default style, which drew the system platter
+                    // behind the gold fill and went white on focus.
+                    .buttonStyle(ArchiveFocusButtonStyle(ring: ArchiveTheme.textPrimary,
+                                                         cornerRadius: 6))
                 }
             } else {
                 // An explicit HStack rather than NavigationSplitView. The split
@@ -194,6 +196,12 @@ struct WatchlistsView: View {
         .onChange(of: focusedListID) { _, id in
             if let id { watchlistVM.selectedListID = id }
         }
+        // Selection follows focus, so focus coming back from the posters must
+        // land on the selected list. Without this, moving left from a poster
+        // landed on whichever row sat level with it, which switched the
+        // detail pane to a different list mid-browse.
+        .focusSection()
+        .defaultFocus($focusedListID, watchlistVM.selectedListID, priority: .userInitiated)
     }
 
     private var detailPane: some View {
@@ -252,7 +260,7 @@ struct WatchlistsView: View {
                             .fill(ArchiveTheme.accent)
                             .frame(width: 90, height: 3)
                         Text("\(items.count) \(items.count == 1 ? "TITLE" : "TITLES")")
-                            .font(ArchiveTheme.monoFont(size: 15))
+                            .font(ArchiveTheme.captionFont())
                             .foregroundColor(ArchiveTheme.textMuted)
                             .kerning(3)
                     }
@@ -268,12 +276,13 @@ struct WatchlistsView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         ScrollView {
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
+                            LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
+                                      spacing: ArchiveGrid.rowSpacing) {
                                 ForEach(items) { item in
                                     NavigationLink(value: item) {
                                         PosterCardView(item: item)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(ArchivePosterButtonStyle())
                                 }
                             }
                             .padding(40)
@@ -301,13 +310,34 @@ struct WatchlistsView: View {
             ArchiveTheme.background.ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 0) {
-                Text("ADD TO \(watchlistVM.selectedList?.name.uppercased() ?? "LIST")")
-                    .font(ArchiveTheme.monoFont(size: 20))
-                    .foregroundColor(ArchiveTheme.textMuted)
-                    .kerning(3)
-                    .padding(.horizontal, 60)
-                    .padding(.top, 50)
-                    .padding(.bottom, 20)
+                // Done sits in the header. At the foot of the grid it was
+                // only reachable by scrolling past every candidate title,
+                // which in a large library left Menu as the only way out.
+                HStack(alignment: .center) {
+                    Text("ADD TO \(watchlistVM.selectedList?.name.uppercased() ?? "LIST")")
+                        .font(ArchiveTheme.monoFont(size: 22))
+                        .foregroundColor(ArchiveTheme.textMuted)
+                        .kerning(3)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 40)
+
+                    Button { showAddTitles = false } label: {
+                        Text("Done")
+                            .font(ArchiveTheme.bodyFont(size: 20).weight(.bold))
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 32)
+                            .padding(.vertical, 12)
+                            .background(ArchiveTheme.accent)
+                            .cornerRadius(6)
+                    }
+                    .buttonStyle(ArchiveFocusButtonStyle(ring: ArchiveTheme.textPrimary,
+                                                         cornerRadius: 6))
+                }
+                .padding(.horizontal, 60)
+                .padding(.top, 50)
+                .padding(.bottom, 20)
+                .focusSection()
 
                 let candidates = libraryVM.items.filter {
                     !(watchlistVM.selectedList?.itemIDs.contains($0.iTunesID) ?? false)
@@ -322,26 +352,23 @@ struct WatchlistsView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
+                        LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
+                                      spacing: ArchiveGrid.rowSpacing) {
                             ForEach(candidates) { item in
                                 Button {
                                     addToSelectedList(item)
                                 } label: {
                                     PosterCardView(item: item)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ArchivePosterButtonStyle())
                             }
                         }
                         .padding(.horizontal, 60)
-                        .padding(.bottom, 40)
+                        .padding(.vertical, 20)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .focusSection()
                 }
-
-                Button("Done") { showAddTitles = false }
-                    .font(ArchiveTheme.bodyFont(size: 20))
-                    .padding(.horizontal, 60)
-                    .padding(.bottom, 40)
             }
         }
     }

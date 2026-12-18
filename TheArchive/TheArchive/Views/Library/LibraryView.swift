@@ -3,13 +3,6 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
 
-    /// Focus targets in the toolbar. tvOS moves focus to whichever control is
-    /// horizontally nearest, so coming down from the tab bar used to land on
-    /// Sort or Account on the right rather than the type filter on the left.
-    private enum ToolbarFocus: Hashable { case typeFilter }
-    @FocusState private var toolbarFocus: ToolbarFocus?
-    @Namespace private var libraryFocus
-
     /// Which type option has focus. The filter applies on focus, so moving
     /// across All / Films / Series updates the grid with no separate click.
     @FocusState private var focusedType: TypeFilter?
@@ -17,8 +10,6 @@ struct LibraryView: View {
 
     /// Entry point for the poster grid.
     @Namespace private var gridFocus
-
-    private let columns = [GridItem(.adaptive(minimum: 220), spacing: 16)]
 
     var body: some View {
         NavigationStack {
@@ -75,13 +66,14 @@ struct LibraryView: View {
                         emptyState
                     } else {
                         ScrollView {
-                            LazyVGrid(columns: columns, spacing: 24) {
+                            LazyVGrid(columns: ArchiveGrid.columns,
+                                      spacing: ArchiveGrid.rowSpacing) {
                                 ForEach(Array(libraryVM.filteredItems.enumerated()),
                                         id: \.element.id) { index, item in
                                     NavigationLink(value: item) {
                                         PosterCardView(item: item)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(ArchivePosterButtonStyle())
                                     // First card is the grid's entry point, so
                                     // coming down from the pills lands there
                                     // rather than on whichever card is nearest.
@@ -129,12 +121,15 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 18) {
                     typeButton("All", .all)
-                        .prefersDefaultFocus(in: libraryFocus)
                     typeButton("Films", .film)
                     typeButton("Series", .series)
                 }
                 .focusSection()
-                .focused($toolbarFocus, equals: .typeFilter)
+                // The filter applies on focus, so wherever focus enters this
+                // row it must land on the active option. Entering by geometry
+                // (moving up from the genre pills, say) landed on whichever
+                // option was nearest and silently switched the filter.
+                .defaultFocus($focusedType, libraryVM.typeFilter, priority: .userInitiated)
                 .onChange(of: focusedType) { _, filter in
                     guard let filter else { return }
                     libraryVM.typeFilter = filter
@@ -168,9 +163,9 @@ struct LibraryView: View {
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 16))
+                        .font(.system(size: 18))
                     Text(sortLabel)
-                        .font(ArchiveTheme.monoFont(size: 18))
+                        .font(ArchiveTheme.monoFont(size: 20))
                         .kerning(2)
                 }
                 .foregroundColor(ArchiveTheme.textMuted)
@@ -205,7 +200,7 @@ struct LibraryView: View {
             libraryVM.typeFilter = filter
         } label: {
             Text(label)
-                .font(ArchiveTheme.monoFont(size: 18))
+                .font(ArchiveTheme.monoFont(size: 20))
                 .kerning(2)
                 .foregroundColor(isActive ? ArchiveTheme.accent : ArchiveTheme.textMuted)
                 .padding(.horizontal, 24)
@@ -270,7 +265,7 @@ struct LibraryView: View {
         HStack {
             Image(systemName: "wifi.slash")
             Text("Offline — changes will sync when connected")
-                .font(ArchiveTheme.monoFont(size: 13))
+                .font(ArchiveTheme.captionFont())
         }
         .foregroundColor(ArchiveTheme.textMuted)
         .frame(maxWidth: .infinity)
@@ -289,23 +284,36 @@ struct LibraryView: View {
                     .font(ArchiveTheme.titleFont(size: 40))
                     .foregroundColor(ArchiveTheme.accent2)
                 Text(loadError)
-                    .font(ArchiveTheme.monoFont(size: 14))
+                    .font(ArchiveTheme.calloutFont())
                     .foregroundColor(ArchiveTheme.textMuted)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 900)
                 Text("YOUR TITLES ARE SAFE — THIS IS A LOADING PROBLEM")
-                    .font(ArchiveTheme.monoFont(size: 12))
+                    .font(ArchiveTheme.captionFont())
                     .foregroundColor(ArchiveTheme.textMuted)
                     .kerning(2)
                     .padding(.top, 4)
+            } else if !libraryVM.items.isEmpty {
+                // The library has titles but the type and genre filters
+                // exclude all of them. Saying "nothing here yet" sent people
+                // to Search to add titles they already own.
+                Text("No titles match")
+                    .font(ArchiveTheme.titleFont(size: 40))
+                    .foregroundColor(ArchiveTheme.textMuted)
+                Text("Try another type or genre above.")
+                    .font(ArchiveTheme.calloutFont())
+                    .foregroundColor(ArchiveTheme.textMuted)
+                    .kerning(2)
             } else {
+                // Was set in the border colour, 1.3:1 against the background,
+                // which made the heading close to invisible.
                 Text("Nothing here yet")
                     .font(ArchiveTheme.titleFont(size: 40))
-                    .foregroundColor(ArchiveTheme.border)
-                Text("Head to Search to add your first title.")
-                    .font(ArchiveTheme.monoFont(size: 14))
                     .foregroundColor(ArchiveTheme.textMuted)
-                    .kerning(3)
+                Text("Head to Search to add your first title.")
+                    .font(ArchiveTheme.calloutFont())
+                    .foregroundColor(ArchiveTheme.textMuted)
+                    .kerning(2)
             }
             Spacer()
         }

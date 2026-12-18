@@ -34,19 +34,25 @@ struct PosterCardView: View {
                     HStack {
                         // Catalog badge, top-left (HTML .card-catalog)
                         Text(item.catalogID)
-                            .font(ArchiveTheme.monoFont(size: 10))
-                            .foregroundColor(ArchiveTheme.accent.opacity(0.7))
-                            .kerning(2)
+                            .font(ArchiveTheme.monoFont(size: ArchiveTheme.badgeSize))
+                            .foregroundColor(ArchiveTheme.accent.opacity(0.85))
+                            .kerning(1)
+                            .lineLimit(1)
+                            .fixedSize()
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
                             .background(Color.black.opacity(0.5))
-                        Spacer()
+                        Spacer(minLength: 6)
                         // Genre tag, top-right (HTML .card-genre-tag) — show first genre only
                         if let genre = item.genres.first {
+                            // Truncates rather than colliding with the
+                            // catalog badge when a custom genre runs long.
                             Text(genre.uppercased())
-                                .font(ArchiveTheme.monoFont(size: 9))
+                                .font(ArchiveTheme.monoFont(size: ArchiveTheme.badgeSize - 1))
                                 .foregroundColor(ArchiveTheme.accent)
-                                .kerning(2)
+                                .kerning(1)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 2)
                                 .background(Color.black.opacity(0.75))
@@ -57,7 +63,7 @@ struct PosterCardView: View {
                     // Overlaid title, bottom-left (HTML .card-poster-title — Playfair italic on poster)
                     HStack(alignment: .bottom) {
                         Text(item.title)
-                            .font(ArchiveTheme.titleFont(size: 18))
+                            .font(ArchiveTheme.titleFont(size: 22))
                             .foregroundColor(ArchiveTheme.textPrimary)
                             .lineLimit(2)
                             .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
@@ -94,9 +100,10 @@ struct PosterCardView: View {
                     .fill(item.type == .film ? ArchiveTheme.accent : ArchiveTheme.accent2)
                     .frame(width: 6, height: 6)
                 Text(item.type == .film ? "\(item.yearText) · FILM" : "SERIES · \(item.yearText)")
-                    .font(ArchiveTheme.monoFont(size: 11))
+                    .font(ArchiveTheme.monoFont(size: 18))
                     .foregroundColor(ArchiveTheme.textMuted)
-                    .kerning(2)
+                    .kerning(1)
+                    .lineLimit(1)
             }
             .padding(.horizontal, 8)
             .padding(.top, 10)

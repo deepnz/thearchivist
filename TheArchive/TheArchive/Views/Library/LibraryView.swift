@@ -5,7 +5,7 @@ struct LibraryView: View {
 
     /// Focus targets in the toolbar. tvOS moves focus to whichever control is
     /// horizontally nearest, so coming down from the tab bar used to land on
-    /// Sort or Account on the right rather than the type filter on the left.
+    /// Sort on the right rather than the type filter on the left.
     private enum ToolbarFocus: Hashable { case typeFilter }
     @FocusState private var toolbarFocus: ToolbarFocus?
     @Namespace private var libraryFocus
@@ -21,6 +21,11 @@ struct LibraryView: View {
     private let columns = [GridItem(.adaptive(minimum: 220), spacing: 16)]
 
     var body: some View {
+        // Filtered and sorted once per render. This was a computed property
+        // read in four places below, each one filtering and sorting the whole
+        // library again with locale-aware string comparison.
+        let items = libraryVM.filteredItems
+
         NavigationStack {
             ZStack(alignment: .top) {
                 ArchiveTheme.background.ignoresSafeArea()
@@ -29,7 +34,7 @@ struct LibraryView: View {
                 // system tab bar, which is centred and leaves both flanks
                 // unused. It is not focusable, so occupying that band costs
                 // nothing in navigation.
-                statsBar
+                statsBar(for: items)
                     .padding(.leading, 60)
                     .offset(y: -118)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,12 +76,12 @@ struct LibraryView: View {
                             .progressViewStyle(.circular)
                             .tint(ArchiveTheme.accent)
                         Spacer()
-                    } else if libraryVM.filteredItems.isEmpty {
+                    } else if items.isEmpty {
                         emptyState
                     } else {
                         ScrollView {
                             LazyVGrid(columns: columns, spacing: 24) {
-                                ForEach(Array(libraryVM.filteredItems.enumerated()),
+                                ForEach(Array(items.enumerated()),
                                         id: \.element.id) { index, item in
                                     NavigationLink(value: item) {
                                         PosterCardView(item: item)
@@ -150,15 +155,14 @@ struct LibraryView: View {
 
             Spacer()
 
-            // Sort and Account live in their own focus section. Without this
-            // the whole row is one target and tvOS jumps straight to them from
-            // the tab bar; sectioned, focus only crosses here after moving
-            // right through the filters.
+            // Sort lives in its own focus section. Without this the whole row
+            // is one target and tvOS jumps straight to it from the tab bar;
+            // sectioned, focus only crosses here after moving right through
+            // the filters.
             HStack(spacing: 14) {
-                // Sort drives the grid order; Account opens sign-out. Both
-                // carry the same border and focus treatment as the filters,
-                // and Sort names the current order so it is readable without
-                // opening the menu.
+                // Sort drives the grid order. It carries the same border and
+                // focus treatment as the filters, and names the current order
+                // so it is readable without opening the menu.
                 Menu {
                 Button("A–Z") { libraryVM.sortOrder = .az }
                 Button("Z–A") { libraryVM.sortOrder = .za }
@@ -238,17 +242,16 @@ struct LibraryView: View {
     /// labels, separated by a thin rule. Playfair Display is the display face
     /// used for titles throughout, so the counts read as part of the same set
     /// rather than as UI chrome.
-    private var statsBar: some View {
-        HStack(spacing: 40) {
-            statItem(value: libraryVM.filteredItems.filter { $0.type == .film }.count,
-                     label: "FILMS")
+    private func statsBar(for items: [LibraryItem]) -> some View {
+        let films = items.lazy.filter { $0.type == .film }.count
+        return HStack(spacing: 40) {
+            statItem(value: films, label: "FILMS")
 
             Rectangle()
                 .fill(ArchiveTheme.border)
                 .frame(width: 1, height: 84)
 
-            statItem(value: libraryVM.filteredItems.filter { $0.type == .series }.count,
-                     label: "SERIES")
+            statItem(value: items.count - films, label: "SERIES")
         }
     }
 

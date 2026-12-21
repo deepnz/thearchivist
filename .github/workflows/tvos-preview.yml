@@ -1,0 +1,75 @@
+name: tvOS preview
+
+# Temporary, for this pull request only: builds the branch, runs the unit
+# tests, then walks the app with the remote on a simulator and keeps the
+# screenshots. Removed before merging.
+on:
+  push:
+    branches: [claude/project-thread-fi39lj]
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick an Apple TV simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | test("tvOS")) | .value[]
+                      | select(.name | startswith("Apple TV"))] | last | .udid // empty')
+          xcrun simctl list devices | grep "$udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      # The UI test target is still set up for iOS, and no scheme runs it, so
+      # both are adjusted here rather than in the project.
+      - name: Set up the UI test scheme
+        run: |
+          schemes=TheArchive/TheArchive.xcodeproj/xcshareddata/xcschemes
+          sed -e 's/297D62842F71F9060021A50A/297D628E2F71F9060021A50A/' \
+              -e 's/TheArchiveTests/TheArchiveUITests/g' \
+              "$schemes/TheArchive.xcscheme" > "$schemes/Preview.xcscheme"
+          cp .github/preview/LayoutPassTests.swift TheArchive/TheArchiveUITests/
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test -project TheArchive/TheArchive.xcodeproj -scheme TheArchive \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath dd \
+            -parallel-testing-enabled NO \
+            | tee unit.log | grep -E "(warning|error):|Test Case .* (passed|failed)|Executed|\*\* " || true
+          exit "${PIPESTATUS[0]}"
+
+      - name: Walk the app
+        if: always()
+        env:
+          TEST_RUNNER_SHOT_DIR: /tmp/shots
+        run: |
+          set -o pipefail
+          xcodebuild test -project TheArchive/TheArchive.xcodeproj -scheme Preview \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath dd \
+            -parallel-testing-enabled NO \
+            -only-testing:TheArchiveUITests/LayoutPassTests \
+            SUPPORTED_PLATFORMS="appletvos appletvsimulator" TARGETED_DEVICE_FAMILY=3 \
+            TVOS_DEPLOYMENT_TARGET=17.0 \
+            | tee ui.log | grep -E "error:|TRACE|Test Case .* (passed|failed)|Executed|\*\* " || true
+          exit "${PIPESTATUS[0]}"
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvos-preview
+          path: |
+            /tmp/shots
+            *.log
+          retention-days: 3

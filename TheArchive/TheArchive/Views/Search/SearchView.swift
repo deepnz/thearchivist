@@ -65,7 +65,7 @@ struct SearchView: View {
                     Spacer()
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: ArchiveGrid.columns,
+                        LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
                                   spacing: ArchiveGrid.rowSpacing) {
                             ForEach(searchVM.results) { result in
                                 Button { confirmAdd(result) } label: {

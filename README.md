@@ -74,7 +74,8 @@ service.
 
 **Focus.** tvOS is driven by a remote, so focus order is deliberate throughout rather
 than left to the default traversal — moving down from the tab bar lands on the type
-filter, rows are entered at their leading item, and section jumps are explicit.
+filter, filter rows are entered at the active option and the sidebar at the selected
+list, and section jumps are explicit.
 
 ## Design
 

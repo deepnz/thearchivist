@@ -282,7 +282,7 @@ struct DetailSheetView: View {
                 sectionLabel("WATCHLISTS")
 
                 if watchlistVM.watchlists.isEmpty {
-                    Text("No lists yet — create one in the Watchlists tab")
+                    Text("No lists yet — create one with New List in your Library")
                         .font(ArchiveTheme.monoFont(size: 18))
                         .foregroundColor(ArchiveTheme.textMuted)
                 } else {

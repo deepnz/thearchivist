@@ -59,4 +59,38 @@ final class LibraryViewModelTests: XCTestCase {
         XCTAssertTrue(pills.contains("Crime"))
         XCTAssertEqual(pills, pills.sorted()) // alphabetical
     }
+
+    func test_scope_noList_returnsEveryTitle() {
+        let items = [
+            makeItem(title: "Laura", year: 1944, type: MediaType.film),
+            makeItem(title: "Twin Peaks", year: 1990, type: MediaType.series),
+        ]
+        XCTAssertEqual(LibraryViewModel.scope(items, to: nil).count, 2)
+    }
+
+    /// A watchlist can hold an ID whose title has since left the library.
+    func test_scope_list_returnsOnlyItsTitles() {
+        let laura = makeItem(title: "Laura", year: 1944, type: MediaType.film)
+        let gilda = makeItem(title: "Gilda", year: 1946, type: MediaType.film)
+        let list = Watchlist(id: "w1", name: "Noir", itemIDs: [gilda.iTunesID, "gone"])
+        XCTAssertEqual(LibraryViewModel.scope([laura, gilda], to: list).map(\.title), ["Gilda"])
+    }
+
+    /// The page offers only the genres of the titles it is showing.
+    @MainActor
+    func test_visibleItemsAndPills_followTheList() {
+        let vm = LibraryViewModel()
+        let laura = makeItem(title: "Laura", year: 1944, type: MediaType.film, genres: ["Mystery"])
+        let gilda = makeItem(title: "Gilda", year: 1946, type: MediaType.film, genres: ["Drama"])
+        let peaks = makeItem(title: "Twin Peaks", year: 1990, type: MediaType.series, genres: ["Crime"])
+        vm.items = [laura, gilda, peaks]
+        let list = Watchlist(id: "w1", name: "Noir", itemIDs: [laura.iTunesID, gilda.iTunesID])
+
+        XCTAssertEqual(vm.visibleItems(in: nil).map(\.title), ["Gilda", "Laura", "Twin Peaks"])
+        XCTAssertEqual(vm.visibleItems(in: list).map(\.title), ["Gilda", "Laura"])
+        XCTAssertEqual(vm.genrePills(in: list), ["Drama", "Mystery"])
+
+        vm.typeFilter = .series
+        XCTAssertTrue(vm.visibleItems(in: list).isEmpty)
+    }
 }

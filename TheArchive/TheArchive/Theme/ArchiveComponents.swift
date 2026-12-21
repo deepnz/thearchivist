@@ -171,8 +171,8 @@ struct ArchiveFocusButtonStyle: ButtonStyle {
     }
 }
 
-// Focus treatment for poster cards in every grid: Library, Watchlists, Add
-// Titles and Search results.
+// Focus treatment for poster cards in every grid: Library, Add Titles and
+// Search results.
 //
 // Those grids used `.plain`, whose tvOS focus effect is a slight lift with no
 // colour, so the focused poster was hard to pick out from across a room and
@@ -203,11 +203,37 @@ struct ArchivePosterButtonStyle: ButtonStyle {
 }
 
 // Spacing for the poster grids, shared so every grid leaves room for the
-// focus lift above. 220pt cards with 20pt gaps still fit seven columns in
-// the Library's full width.
+// focus lift above. 220pt cards with 20pt gaps fit five columns beside the
+// Library's sidebar and seven across the full width of Search. Cards sit at
+// the leading edge of their columns, so the first one lines up with the
+// controls above the grid.
 enum ArchiveGrid {
-    static let columns = [GridItem(.adaptive(minimum: 220), spacing: 20)]
+    static let columns = [GridItem(.adaptive(minimum: 220), spacing: 20, alignment: .topLeading)]
     static let rowSpacing: CGFloat = 40
+}
+
+// Gold-filled label for a screen's main action, such as Done or Search Apple
+// TV. Pair it with ArchiveFocusButtonStyle and a textPrimary ring: a gold ring
+// is invisible against the fill.
+struct ArchiveFilledLabel: View {
+    let title: String
+    var systemImage: String? = nil
+
+    var body: some View {
+        Group {
+            if let systemImage {
+                Label(title, systemImage: systemImage)
+            } else {
+                Text(title)
+            }
+        }
+        .font(ArchiveTheme.bodyFont(size: 20).weight(.bold))
+        .foregroundColor(.black)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 14)
+        .background(ArchiveTheme.accent)
+        .cornerRadius(6)
+    }
 }
 
 // Focus treatment for full-width rows, such as the watchlist sidebar.

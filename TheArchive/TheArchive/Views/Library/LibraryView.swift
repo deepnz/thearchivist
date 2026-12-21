@@ -1,7 +1,17 @@
 import SwiftUI
 
+/// The landing page, holding the library and the watchlists together.
+///
+/// The sidebar picks what the grid shows: every title, or one watchlist. The
+/// type filter, genre pills and sort then apply to whichever is selected, so
+/// there is one grid and one set of controls instead of two similar tabs.
 struct LibraryView: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
+    @EnvironmentObject var watchlistVM: WatchlistViewModel
+    @EnvironmentObject var ck: CloudKitService
+
+    /// Switches to the Search tab, for the button on an empty library.
+    let openSearch: () -> Void
 
     /// Which type option has focus. The filter applies on focus, so moving
     /// across All / Films / Series updates the grid with no separate click.
@@ -11,80 +21,47 @@ struct LibraryView: View {
     /// Entry point for the poster grid.
     @Namespace private var gridFocus
 
+    @State private var showNewList = false
+    @State private var newListName = ""
+    @State private var listToRename: Watchlist? = nil
+    @State private var renameText = ""
+    @State private var listToDelete: Watchlist? = nil
+    @State private var showAddTitles = false
+
+    /// Fits an 18-character list name at 28pt Courier Prime and leaves the
+    /// grid five columns.
+    private let sidebarWidth: CGFloat = 380
+
     var body: some View {
+        // Filtered and sorted once per render, then shared by the scorecard
+        // and the grid.
+        let titles = libraryVM.visibleItems(in: watchlistVM.selectedList)
+
         NavigationStack {
             ZStack(alignment: .top) {
                 ArchiveTheme.background.ignoresSafeArea()
 
-                // The scorecard sits in the empty space to the left of the
-                // system tab bar, which is centred and leaves both flanks
-                // unused. It is not focusable, so occupying that band costs
-                // nothing in navigation.
-                statsBar
-                    .padding(.leading, 60)
-                    .offset(y: -118)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .allowsHitTesting(false)
+                header(for: titles)
 
-                // Wordmark balances the scorecard in the matching empty band on
-                // the right of the tab bar. Also not focusable.
-                ArchiveWordmark()
-                    .padding(.trailing, 60)
-                    .offset(y: -106)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .allowsHitTesting(false)
+                // An explicit HStack rather than NavigationSplitView. The split
+                // view laid the grid out against the full screen width instead
+                // of the detail column, so the first poster column rendered
+                // underneath the sidebar. Fixed widths make the geometry
+                // unambiguous.
+                HStack(spacing: 0) {
+                    WatchlistSidebar(onNewList: { showNewList = true },
+                                     onAddTitles: { showAddTitles = true },
+                                     onRename: beginRename,
+                                     onDelete: { listToDelete = $0 })
+                        .frame(width: sidebarWidth)
+                        .background(ArchiveTheme.surface)
 
-                VStack(spacing: 0) {
-                    // Toolbar. The left and right groups are separate focus
-                    // sections (applied inside), so coming down from the tab
-                    // bar lands on the type filter rather than whichever
-                    // control happens to be horizontally nearest.
-                    toolbar
-                        .focusSection()
+                    Rectangle()
+                        .fill(ArchiveTheme.border)
+                        .frame(width: 1)
 
-                    // Genre pills, their own focus section so moving down from
-                    // the toolbar enters the row from the left rather than
-                    // jumping to whichever pill happens to line up.
-                    GenrePillsView(genres: libraryVM.computedGenrePills,
-                                   selected: $libraryVM.selectedGenre)
-                        .padding(.vertical, 10)
-                        .focusSection()
-
-                    // Offline banner
-                    if libraryVM.isOffline {
-                        offlineBanner
-                    }
-
-                    // Grid
-                    if libraryVM.isLoading {
-                        Spacer()
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .tint(ArchiveTheme.accent)
-                        Spacer()
-                    } else if libraryVM.filteredItems.isEmpty {
-                        emptyState
-                    } else {
-                        ScrollView {
-                            LazyVGrid(columns: ArchiveGrid.columns,
-                                      spacing: ArchiveGrid.rowSpacing) {
-                                ForEach(Array(libraryVM.filteredItems.enumerated()),
-                                        id: \.element.id) { index, item in
-                                    NavigationLink(value: item) {
-                                        PosterCardView(item: item)
-                                    }
-                                    .buttonStyle(ArchivePosterButtonStyle())
-                                    // First card is the grid's entry point, so
-                                    // coming down from the pills lands there
-                                    // rather than on whichever card is nearest.
-                                    .prefersDefaultFocus(index == 0, in: gridFocus)
-                                }
-                            }
-                            .padding(40)
-                            .focusScope(gridFocus)
-                        }
-                        .focusSection()
-                    }
+                    content(for: titles)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
             .navigationDestination(for: LibraryItem.self) { item in
@@ -101,6 +78,26 @@ struct LibraryView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { focusTypeFilter() }
             }
+            .onChange(of: watchlistVM.selectedListID) { _, _ in clearMissingGenre() }
+        }
+        .fullScreenCover(isPresented: $showAddTitles) {
+            AddTitlesView()
+        }
+        .alert("New List", isPresented: $showNewList) {
+            TextField("List name", text: $newListName)
+            Button("Create") { createList() }
+            Button("Cancel", role: .cancel) { newListName = "" }
+        }
+        .alert("Rename List", isPresented: Binding(get: { listToRename != nil }, set: { if !$0 { listToRename = nil } })) {
+            TextField("New name", text: $renameText)
+            Button("Rename") { renameList() }
+            Button("Cancel", role: .cancel) { listToRename = nil }
+        }
+        .alert("Delete List", isPresented: Binding(get: { listToDelete != nil }, set: { if !$0 { listToDelete = nil } })) {
+            Button("Delete", role: .destructive) { deleteList() }
+            Button("Cancel", role: .cancel) { listToDelete = nil }
+        } message: {
+            Text("Delete \"\(listToDelete?.name ?? "")\"? This cannot be undone.")
         }
     }
 
@@ -110,7 +107,130 @@ struct LibraryView: View {
         DispatchQueue.main.async { focusedType = libraryVM.typeFilter }
     }
 
-    // MARK: - Subviews
+    /// Changing the type or the list rebuilds the genre pills, so a genre that
+    /// is no longer among them would filter the grid down to nothing with no
+    /// visible pill to clear it.
+    private func clearMissingGenre() {
+        if let genre = libraryVM.selectedGenre,
+           !libraryVM.genrePills(in: watchlistVM.selectedList).contains(genre) {
+            libraryVM.selectedGenre = nil
+        }
+    }
+
+    // MARK: - Header
+
+    /// Scorecard and wordmark, level with the system tab bar. The tab bar is
+    /// centred and leaves both flanks empty, and neither view takes focus, so
+    /// using that band costs nothing in navigation.
+    private func header(for titles: [LibraryItem]) -> some View {
+        HStack {
+            scorecard(for: titles)
+            Spacer()
+            ArchiveWordmark()
+        }
+        // Lines the scorecard up with the text in the sidebar below it.
+        .padding(.leading, 32)
+        .padding(.trailing, 60)
+        .offset(y: -106)
+        .allowsHitTesting(false)
+    }
+
+    /// Scorecard: how many films and series the grid is showing, as one small
+    /// line. The numerals keep Playfair Display, the display face used for
+    /// titles throughout, so the counts read as part of the same set rather
+    /// than as UI chrome.
+    private func scorecard(for titles: [LibraryItem]) -> some View {
+        let films = titles.filter { $0.type == .film }.count
+        let series = titles.count - films
+        let filmLabel = films == 1 ? "film" : "films"
+        return HStack(alignment: .firstTextBaseline, spacing: 16) {
+            score(films, filmLabel.uppercased())
+            Text("·")
+                .font(ArchiveTheme.captionFont())
+                .foregroundColor(ArchiveTheme.textMuted)
+            score(series, "SERIES")
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(films) \(filmLabel), \(series) series")
+    }
+
+    private func score(_ value: Int, _ label: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(String(value))
+                .font(ArchiveTheme.titleFont(size: 36))
+                .foregroundColor(ArchiveTheme.accent)
+            Text(label)
+                .font(ArchiveTheme.captionFont())
+                .foregroundColor(ArchiveTheme.textMuted)
+                .kerning(3)
+        }
+    }
+
+    // MARK: - Content
+
+    private func content(for titles: [LibraryItem]) -> some View {
+        VStack(spacing: 0) {
+            // Toolbar. The left and right groups are separate focus sections
+            // (applied inside), so coming down from the tab bar lands on the
+            // type filter rather than whichever control happens to be
+            // horizontally nearest.
+            toolbar
+                .focusSection()
+
+            // Genre pills, their own focus section so moving down from the
+            // toolbar enters the row from the left rather than jumping to
+            // whichever pill happens to line up.
+            GenrePillsView(genres: libraryVM.genrePills(in: watchlistVM.selectedList),
+                           selected: $libraryVM.selectedGenre)
+                .padding(.vertical, 10)
+                .focusSection()
+
+            // Offline banner
+            if libraryVM.isOffline {
+                offlineBanner
+            }
+
+            // Grid
+            if libraryVM.isLoading {
+                Spacer()
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .tint(ArchiveTheme.accent)
+                Spacer()
+            } else if titles.isEmpty {
+                emptyState
+                    .focusSection()
+            } else {
+                grid(titles)
+                    .focusSection()
+            }
+        }
+    }
+
+    private func grid(_ titles: [LibraryItem]) -> some View {
+        ScrollView {
+            LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
+                      spacing: ArchiveGrid.rowSpacing) {
+                ForEach(Array(titles.enumerated()), id: \.element.id) { index, item in
+                    NavigationLink(value: item) {
+                        PosterCardView(item: item)
+                    }
+                    .buttonStyle(ArchivePosterButtonStyle())
+                    // First card is the grid's entry point, so coming down
+                    // from the pills lands there rather than on whichever
+                    // card is nearest.
+                    .prefersDefaultFocus(index == 0, in: gridFocus)
+                }
+            }
+            .padding(40)
+            .focusScope(gridFocus)
+        }
+        // A new list opens at its first title, not at the scroll position the
+        // previous one was left in.
+        .id(watchlistVM.selectedList?.id)
+    }
+
+    // MARK: - Toolbar
 
     private var toolbar: some View {
         HStack(spacing: 20) {
@@ -118,73 +238,48 @@ struct LibraryView: View {
             // Separate buttons rather than a segmented Picker: the segmented
             // style crams its options together and cannot be spaced, and its
             // tvOS focus treatment does not match the rest of the app.
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 18) {
-                    typeButton("All", .all)
-                    typeButton("Films", .film)
-                    typeButton("Series", .series)
-                }
-                .focusSection()
-                // The filter applies on focus, so wherever focus enters this
-                // row it must land on the active option. Entering by geometry
-                // (moving up from the genre pills, say) landed on whichever
-                // option was nearest and silently switched the filter.
-                .defaultFocus($focusedType, libraryVM.typeFilter, priority: .userInitiated)
-                .onChange(of: focusedType) { _, filter in
-                    guard let filter else { return }
-                    libraryVM.typeFilter = filter
-                    // Switching type rebuilds the genre list, so a genre that
-                    // no longer exists would filter the grid down to nothing
-                    // with no visible pill to clear it.
-                    if let genre = libraryVM.selectedGenre,
-                       !libraryVM.computedGenrePills.contains(genre) {
-                        libraryVM.selectedGenre = nil
-                    }
-                }
+            HStack(spacing: 18) {
+                typeButton("All", .all)
+                typeButton("Films", .film)
+                typeButton("Series", .series)
+            }
+            .focusSection()
+            // The filter applies on focus, so wherever focus enters this
+            // row it must land on the active option. Entering by geometry
+            // (moving up from the genre pills, say) landed on whichever
+            // option was nearest and silently switched the filter.
+            .defaultFocus($focusedType, libraryVM.typeFilter, priority: .userInitiated)
+            .onChange(of: focusedType) { _, filter in
+                guard let filter else { return }
+                libraryVM.typeFilter = filter
+                clearMissingGenre()
             }
 
             Spacer()
 
-            // Sort and Account live in their own focus section. Without this
-            // the whole row is one target and tvOS jumps straight to them from
-            // the tab bar; sectioned, focus only crosses here after moving
-            // right through the filters.
+            // The watchlist's own actions, then Sort, in their own focus
+            // section. Without this the whole row is one target and tvOS jumps
+            // straight to them from the tab bar; sectioned, focus only crosses
+            // here after moving right through the filters.
             HStack(spacing: 14) {
-                // Sort drives the grid order; Account opens sign-out. Both
-                // carry the same border and focus treatment as the filters,
-                // and Sort names the current order so it is readable without
-                // opening the menu.
-                Menu {
-                Button("A–Z") { libraryVM.sortOrder = .az }
-                Button("Z–A") { libraryVM.sortOrder = .za }
-                Button("Year: Newest") { libraryVM.sortOrder = .yearNewest }
-                Button("Year: Oldest") { libraryVM.sortOrder = .yearOldest }
-                Button("Newest Added") { libraryVM.sortOrder = .newestAdded }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 18))
-                    Text(sortLabel)
-                        .font(ArchiveTheme.monoFont(size: 20))
-                        .kerning(2)
+                if let list = watchlistVM.selectedList {
+                    listAction("Add Titles", icon: "plus") { showAddTitles = true }
+                    listAction("Rename", icon: "pencil") { beginRename(list) }
+                        .accessibilityLabel("Rename \(list.name)")
+                    // Deleting keeps its confirmation, and uses the crimson
+                    // accent so it reads as destructive without shouting.
+                    listAction("Delete", icon: "trash", tint: ArchiveTheme.accent2) {
+                        listToDelete = list
+                    }
+                    .accessibilityLabel("Delete \(list.name)")
                 }
-                .foregroundColor(ArchiveTheme.textMuted)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 12)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .strokeBorder(ArchiveTheme.border, lineWidth: 1)
-                )
-            }
-                .buttonStyle(ArchiveFocusButtonStyle())
-                .accessibilityLabel("Sort by \(sortLabel)")
+                sortMenu
             }
             .focusSection()
         }
         .padding(.horizontal, 40)
-        // Extra headroom so the filter row clears the scorecard overlaid above
-        // it rather than crowding directly underneath.
-        .padding(.top, 52)
+        // Level with the sidebar's first row.
+        .padding(.top, 20)
         .padding(.bottom, 16)
     }
 
@@ -217,6 +312,53 @@ struct LibraryView: View {
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
+    private func listAction(_ title: String, icon: String,
+                            tint: Color = ArchiveTheme.accent,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(ArchiveTheme.monoFont(size: 20))
+                .foregroundColor(tint)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(ArchiveTheme.border, lineWidth: 1)
+                )
+        }
+        .buttonStyle(ArchiveFocusButtonStyle())
+    }
+
+    /// Drives the grid order. It carries the same border and focus treatment
+    /// as the filters, and names the current order so it is readable without
+    /// opening the menu.
+    private var sortMenu: some View {
+        Menu {
+            Button("A–Z") { libraryVM.sortOrder = .az }
+            Button("Z–A") { libraryVM.sortOrder = .za }
+            Button("Year: Newest") { libraryVM.sortOrder = .yearNewest }
+            Button("Year: Oldest") { libraryVM.sortOrder = .yearOldest }
+            Button("Newest Added") { libraryVM.sortOrder = .newestAdded }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 18))
+                Text(sortLabel)
+                    .font(ArchiveTheme.monoFont(size: 20))
+                    .kerning(2)
+            }
+            .foregroundColor(ArchiveTheme.textMuted)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(ArchiveTheme.border, lineWidth: 1)
+            )
+        }
+        .buttonStyle(ArchiveFocusButtonStyle())
+        .accessibilityLabel("Sort by \(sortLabel)")
+    }
+
     /// The active sort, named on the button so the current order is visible
     /// without opening the menu.
     private var sortLabel: String {
@@ -229,37 +371,7 @@ struct LibraryView: View {
         }
     }
 
-    /// Scorecard: large Playfair italic numerals over letterspaced Courier
-    /// labels, separated by a thin rule. Playfair Display is the display face
-    /// used for titles throughout, so the counts read as part of the same set
-    /// rather than as UI chrome.
-    private var statsBar: some View {
-        HStack(spacing: 40) {
-            statItem(value: libraryVM.filteredItems.filter { $0.type == .film }.count,
-                     label: "FILMS")
-
-            Rectangle()
-                .fill(ArchiveTheme.border)
-                .frame(width: 1, height: 84)
-
-            statItem(value: libraryVM.filteredItems.filter { $0.type == .series }.count,
-                     label: "SERIES")
-        }
-    }
-
-    private func statItem(value: Int, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(String(value))
-                .font(ArchiveTheme.titleFont(size: 92))
-                .foregroundColor(ArchiveTheme.accent)
-            Text(label)
-                .font(ArchiveTheme.monoFont(size: 17))
-                .foregroundColor(ArchiveTheme.textMuted)
-                .kerning(5)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(value) \(label.lowercased())")
-    }
+    // MARK: - Messages
 
     private var offlineBanner: some View {
         HStack {
@@ -293,29 +405,73 @@ struct LibraryView: View {
                     .foregroundColor(ArchiveTheme.textMuted)
                     .kerning(2)
                     .padding(.top, 4)
-            } else if !libraryVM.items.isEmpty {
-                // The library has titles but the type and genre filters
+            } else if !LibraryViewModel.scope(libraryVM.items, to: watchlistVM.selectedList).isEmpty {
+                // There are titles here, but the type and genre filters
                 // exclude all of them. Saying "nothing here yet" sent people
                 // to Search to add titles they already own.
-                Text("No titles match")
-                    .font(ArchiveTheme.titleFont(size: 40))
-                    .foregroundColor(ArchiveTheme.textMuted)
-                Text("Try another type or genre above.")
-                    .font(ArchiveTheme.calloutFont())
-                    .foregroundColor(ArchiveTheme.textMuted)
-                    .kerning(2)
+                emptyMessage("No titles match", "Try another type or genre above.")
+            } else if watchlistVM.selectedList != nil {
+                emptyMessage("No titles in this list yet", "Pick some from your library.")
+                filledButton("Add Titles", icon: "plus") { showAddTitles = true }
             } else {
-                // Was set in the border colour, 1.3:1 against the background,
-                // which made the heading close to invisible.
-                Text("Nothing here yet")
-                    .font(ArchiveTheme.titleFont(size: 40))
-                    .foregroundColor(ArchiveTheme.textMuted)
-                Text("Head to Search to add your first title.")
-                    .font(ArchiveTheme.calloutFont())
-                    .foregroundColor(ArchiveTheme.textMuted)
-                    .kerning(2)
+                // Library is the landing page, so a new library needs a way
+                // on to Search from here.
+                emptyMessage("Nothing here yet", "Search Apple TV to add your first title.")
+                filledButton("Search Apple TV", icon: "magnifyingglass", action: openSearch)
             }
             Spacer()
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func emptyMessage(_ title: String, _ detail: String) -> some View {
+        Text(title)
+            .font(ArchiveTheme.titleFont(size: 40))
+            .foregroundColor(ArchiveTheme.textMuted)
+        Text(detail)
+            .font(ArchiveTheme.calloutFont())
+            .foregroundColor(ArchiveTheme.textMuted)
+            .kerning(2)
+    }
+
+    private func filledButton(_ title: String, icon: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ArchiveFilledLabel(title: title, systemImage: icon)
+        }
+        .buttonStyle(ArchiveFocusButtonStyle(ring: ArchiveTheme.textPrimary, cornerRadius: 6))
+        .padding(.top, 12)
+    }
+
+    // MARK: - Watchlist actions
+
+    private func createList() {
+        if let list = watchlistVM.createList(named: newListName) { save(list) }
+        newListName = ""
+    }
+
+    private func beginRename(_ list: Watchlist) {
+        renameText = list.name
+        listToRename = list
+    }
+
+    private func renameList() {
+        if let list = listToRename,
+           let renamed = watchlistVM.rename(list, to: renameText) {
+            save(renamed)
+        }
+        listToRename = nil
+    }
+
+    private func deleteList() {
+        guard let list = listToDelete else { return }
+        watchlistVM.remove(list)
+        Task { try? await ck.deleteWatchlist(list) }
+        listToDelete = nil
+    }
+
+    private func save(_ list: Watchlist) {
+        Task { await watchlistVM.save(list, using: ck) }
     }
 }

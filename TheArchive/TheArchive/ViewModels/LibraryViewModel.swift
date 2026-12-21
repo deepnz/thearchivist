@@ -24,13 +24,18 @@ final class LibraryViewModel: ObservableObject {
     private let monitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "archive.network")
 
-    var filteredItems: [LibraryItem] {
-        let filtered = Self.filter(items, type: typeFilter, genre: selectedGenre, query: searchQuery)
+    /// The titles the Library page shows: every title, or one watchlist's, with
+    /// the type, genre and sort applied.
+    func visibleItems(in list: Watchlist?) -> [LibraryItem] {
+        let filtered = Self.filter(Self.scope(items, to: list),
+                                   type: typeFilter, genre: selectedGenre, query: searchQuery)
         return Self.sort(filtered, by: sortOrder)
     }
 
-    var computedGenrePills: [String] {
-        let baseItems = Self.filter(items, type: typeFilter, genre: nil, query: "")
+    /// The genres to offer for those titles, given the active type.
+    func genrePills(in list: Watchlist?) -> [String] {
+        let baseItems = Self.filter(Self.scope(items, to: list),
+                                    type: typeFilter, genre: nil, query: "")
         return Self.genrePills(from: baseItems)
     }
 
@@ -44,6 +49,13 @@ final class LibraryViewModel: ObservableObject {
     }
 
     // MARK: - Static pure functions (testable without @MainActor)
+
+    /// The titles in a watchlist, or every title when no list is given.
+    nonisolated static func scope(_ items: [LibraryItem], to list: Watchlist?) -> [LibraryItem] {
+        guard let list else { return items }
+        let ids = Set(list.itemIDs)
+        return items.filter { ids.contains($0.iTunesID) }
+    }
 
     nonisolated static func filter(_ items: [LibraryItem], type: TypeFilter, genre: String?, query: String) -> [LibraryItem] {
         items.filter { item in

@@ -8,9 +8,14 @@ struct TheArchiveApp: App {
     @StateObject private var libraryVM = LibraryViewModel()
     @StateObject private var searchVM = SearchViewModel()
     @StateObject private var watchlistVM = WatchlistViewModel()
-    /// Tag 2 is Search, which is the leftmost tab and the useful starting
-    /// point on a fresh install.
-    @State private var selectedTab = 2
+    @State private var selectedTab = TabTag.library
+
+    /// Tags are bound to the view, not the position, so -uiPreviewTab keeps
+    /// working. 1 was Watchlists, which is now part of the Library page.
+    private enum TabTag {
+        static let library = 0
+        static let search = 2
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -19,24 +24,22 @@ struct TheArchiveApp: App {
             // the app tracking an identity of its own. Sign in with Apple gated
             // nothing: CloudKitService never read the user ID it produced.
             //
-            // Search leads: on a fresh install the library is empty, so adding
-            // titles is the first thing anyone needs to do. Tags stay bound to
-            // the view, not the position, so -uiPreviewTab keeps working.
+            // Library leads and is where the app opens. A fresh install lands
+            // on an empty library, whose button goes straight to Search.
             TabView(selection: $selectedTab) {
-                SearchView()
-                    .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                    .tag(2)
-                LibraryView()
+                LibraryView(openSearch: { selectedTab = TabTag.search })
                     .tabItem { Label("Library", systemImage: "film") }
-                    .tag(0)
-                WatchlistsView()
-                    .tabItem { Label("Watchlists", systemImage: "list.bullet") }
-                    .tag(1)
+                    .tag(TabTag.library)
+                SearchView()
+                    .tabItem { Label("Search Apple TV", systemImage: "magnifyingglass") }
+                    .tag(TabTag.search)
             }
             .onAppear {
                 #if DEBUG && targetEnvironment(simulator)
                 if let tab = UIPreviewFlags.requestedTab {
-                    selectedTab = tab
+                    // 1 opens Library, and the first watchlist is selected
+                    // below once the lists have loaded.
+                    selectedTab = tab == 1 ? TabTag.library : tab
                 }
                 #endif
             }

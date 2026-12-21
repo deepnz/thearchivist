@@ -48,8 +48,16 @@ jobs:
         include:
           - tests: test1_landing test2_sort test3_addTitles
           - tests: test4_detail test5_lists test6_tabs test7_empty
+          - tests: test8_beforeDetail
+            ref: master
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/checkout@v4
+        with:
+          path: walk
+          sparse-checkout: .github/preview
       - name: Pick an Apple TV simulator
         run: eval "$PICK_SIMULATOR"
 
@@ -61,7 +69,7 @@ jobs:
           sed -e 's/297D62842F71F9060021A50A/297D628E2F71F9060021A50A/' \
               -e 's/TheArchiveTests/TheArchiveUITests/g' \
               "$schemes/TheArchive.xcscheme" > "$schemes/Preview.xcscheme"
-          cp .github/preview/LayoutPassTests.swift TheArchive/TheArchiveUITests/
+          cp walk/.github/preview/LayoutPassTests.swift TheArchive/TheArchiveUITests/
 
       - name: Walk the app
         env:
@@ -88,7 +96,7 @@ jobs:
           for f in /tmp/shots/*.jpg; do
             sips -Z 960 -s format jpeg -s formatOptions 70 "$f" --out "/tmp/print/$(basename "$f" .jpg)-half.jpg" > /dev/null
           done
-          for n in 01-landing 02-drama 04-film-noir 07-list-buttons 08-add-titles 12-empty-list 14-search 15-empty-library; do
+          for n in 01-landing 02-drama 04-film-noir 07-list-buttons 08-add-titles 12-empty-list 14-search 15-empty-library 20-genre-chip; do
             if [ -f "/tmp/shots/$n.jpg" ]; then
               sips -s format jpeg -s formatOptions 80 "/tmp/shots/$n.jpg" --out "/tmp/print/$n.jpg" > /dev/null
             fi

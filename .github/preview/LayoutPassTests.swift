@@ -87,6 +87,26 @@ final class LayoutPassTests: XCTestCase {
         press(.select)
         press(.menu)
         snap("11-back-from-detail")
+        press(.select)
+        chipAndField()
+    }
+
+    /// Run on master only, for the detail sheet as it was.
+    func test8_beforeDetail() throws {
+        try launch(seeded: true, "-uiPreviewTab", "1")
+        press(.down, until: "Film: ")
+        press(.right, until: "Citizen Kane")
+        press(.select)
+        snap("10-detail")
+        chipAndField()
+    }
+
+    private func chipAndField() {
+        press(.down)
+        press(.right, until: "Drama")
+        snap("20-genre-chip")
+        press(.down, until: "Custom genre")
+        snap("21-genre-field")
     }
 
     func test5_lists() throws {
@@ -120,6 +140,9 @@ final class LayoutPassTests: XCTestCase {
         press(.up)
         press(.right)
         snap("14-search")
+        press(.down)
+        snap("22-search-field")
+        press(.up)
         press(.left)
         snap("19-back-on-library-tab")
         press(.down)
@@ -148,6 +171,11 @@ final class LayoutPassTests: XCTestCase {
         let names: [XCUIRemote.Button: String] = [.up: "up", .down: "down", .left: "left", .right: "right",
                                                   .select: "select", .menu: "menu", .home: "home"]
         trace("\(names[button] ?? "?") x\(times)")
+    }
+
+    /// Presses until the label in focus contains `text`.
+    private func press(_ button: XCUIRemote.Button, until text: String) {
+        for _ in 0..<10 where !focusedLabel.contains(text) { press(button) }
     }
 
     private var focused: XCUIElement {

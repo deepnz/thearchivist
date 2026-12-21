@@ -93,7 +93,7 @@ final class LayoutPassTests: XCTestCase {
 
     /// Run on master only, for the detail sheet as it was.
     func test8_beforeDetail() throws {
-        try launch(seeded: true, "-uiPreviewTab", "1")
+        try launch(seeded: true, "-uiPreviewTab", "0")
         press(.down, until: "Film: ")
         press(.right, until: "Citizen Kane")
         press(.select)
@@ -182,12 +182,17 @@ final class LayoutPassTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
     }
 
-    private var focusedLabel: String { focused.exists ? focused.label : "" }
+    /// A text field reports its prompt as a placeholder, not a label.
+    private var focusedLabel: String {
+        guard focused.exists else { return "" }
+        return [focused.label, focused.placeholderValue ?? ""].joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+    }
 
     private func trace(_ step: String) {
         let focus = focused
         let described = focus.exists
-            ? "'\(focus.label)' (\(focus.elementType.rawValue)) at \(Int(focus.frame.midX)),\(Int(focus.frame.midY))"
+            ? "'\(focusedLabel)' (\(focus.elementType.rawValue)) at \(Int(focus.frame.midX)),\(Int(focus.frame.midY))"
             : "nothing"
         let selected = app.buttons.matching(NSPredicate(format: "selected == true"))
             .allElementsBoundByIndex.map(\.label).joined(separator: " | ")

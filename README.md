@@ -73,9 +73,9 @@ tag and don't clobber a newer write.
 service.
 
 **Focus.** tvOS is driven by a remote, so focus order is deliberate throughout rather
-than left to the default traversal — moving down from the tab bar lands on the type
-filter, filter rows are entered at the active option and the sidebar at the selected
-list, and section jumps are explicit.
+than left to the default traversal — moving down from the tab bar or across from the
+sidebar lands on the posters, the sidebar and the genre row are entered at the active
+choice, and section jumps are explicit.
 
 ## Design
 

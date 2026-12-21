@@ -46,8 +46,19 @@ final class WatchlistViewModelTests: XCTestCase {
         XCTAssertEqual(vm.add(makeItem(iTunesID: "222"), to: list)?.itemIDs, ["111", "222"])
     }
 
-    /// Deleting the list on screen returns the page to every title.
-    func test_remove_selectedList_showsAllTitles() {
+    /// A genre picked in one list must not narrow the next.
+    func test_selectingAnotherList_clearsGenre() {
+        let vm = makeViewModel()
+        vm.selectedListID = "a"
+        vm.selectedGenre = "Crime"
+        vm.selectedListID = "a"
+        XCTAssertEqual(vm.selectedGenre, "Crime")
+        vm.selectedListID = "b"
+        XCTAssertNil(vm.selectedGenre)
+    }
+
+    /// Deleting the list on screen returns the page to the library.
+    func test_remove_selectedList_returnsToLibrary() {
         let noir = Watchlist(id: "a", name: "Noir", itemIDs: [])
         let vm = makeViewModel(noir, Watchlist(id: "b", name: "Westerns", itemIDs: []))
         vm.selectedListID = "a"

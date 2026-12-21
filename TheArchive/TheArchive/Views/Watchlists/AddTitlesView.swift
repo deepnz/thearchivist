@@ -9,6 +9,19 @@ struct AddTitlesView: View {
     @EnvironmentObject var ck: CloudKitService
     @Environment(\.dismiss) private var dismiss
 
+    private enum Target: Hashable {
+        case title(String)
+        case done
+    }
+
+    @FocusState private var focus: Target?
+
+    /// Library titles not in the list yet.
+    private var candidates: [LibraryItem] {
+        let added = Set(watchlistVM.selectedList?.itemIDs ?? [])
+        return libraryVM.items.filter { !added.contains($0.iTunesID) }
+    }
+
     var body: some View {
         ZStack {
             ArchiveTheme.background.ignoresSafeArea()
@@ -31,17 +44,15 @@ struct AddTitlesView: View {
                     }
                     .buttonStyle(ArchiveFocusButtonStyle(ring: ArchiveTheme.textPrimary,
                                                          cornerRadius: 6))
+                    .focused($focus, equals: .done)
                 }
                 .padding(.horizontal, 60)
                 .padding(.top, 50)
                 .padding(.bottom, 20)
                 .focusSection()
 
-                let candidates = libraryVM.items.filter {
-                    !(watchlistVM.selectedList?.itemIDs.contains($0.iTunesID) ?? false)
-                }
-
-                if candidates.isEmpty {
+                let titles = candidates
+                if titles.isEmpty {
                     Text(libraryVM.items.isEmpty
                          ? "Your library is empty. Add titles from Search Apple TV first."
                          : "Every title in your library is already in this list.")
@@ -52,11 +63,12 @@ struct AddTitlesView: View {
                     ScrollView {
                         LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
                                   spacing: ArchiveGrid.rowSpacing) {
-                            ForEach(candidates) { item in
+                            ForEach(titles) { item in
                                 Button { add(item) } label: {
                                     PosterCardView(item: item)
                                 }
                                 .buttonStyle(ArchivePosterButtonStyle())
+                                .focused($focus, equals: .title(item.id))
                             }
                         }
                         .padding(.horizontal, 60)
@@ -70,8 +82,14 @@ struct AddTitlesView: View {
 
     /// Adds a library title to the selected watchlist and saves the change.
     private func add(_ item: LibraryItem) {
+        let titles = candidates
         guard let list = watchlistVM.selectedList,
+              let i = titles.firstIndex(of: item),
               let updated = watchlistVM.add(item, to: list) else { return }
+        // The title leaves the grid, and tvOS would leave nothing focused in
+        // its place. Move on to the next one, so several can be added in a row.
+        let next = i + 1 < titles.count ? titles[i + 1] : titles[..<i].last
+        focus = next.map { Target.title($0.id) } ?? .done
         Task { await watchlistVM.save(updated, using: ck) }
     }
 }

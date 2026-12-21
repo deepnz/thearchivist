@@ -64,12 +64,44 @@ jobs:
             | tee ui.log | grep -E "error:|TRACE|Test Case .* (passed|failed)|Executed|\*\* " || true
           exit "${PIPESTATUS[0]}"
 
-      - name: Keep the screenshots
+      # The same library in the version on master, for a before and after.
+      - name: Capture the version on master
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tvos-preview
-          path: |
-            /tmp/shots
-            *.log
-          retention-days: 3
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          APP: deepak-nalla.TheArchive
+        run: |
+          git fetch --depth 1 origin master
+          git worktree add ../base FETCH_HEAD
+          xcodebuild build -project ../base/TheArchive/TheArchive.xcodeproj -scheme TheArchive \
+            -destination "id=$UDID" -derivedDataPath ../dd-base > base.log || { tail -40 base.log; exit 1; }
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" ../dd-base/Build/Products/Debug-appletvsimulator/TheArchive.app
+          data=$(xcrun simctl get_app_container "$UDID" "$APP" data)
+          mkdir -p "$data/Documents"
+          for tab in 0:before-library 1:before-watchlists; do
+            cp /tmp/shots/sample.json "$data/Documents/sim-dev-store.json"
+            xcrun simctl launch --terminate-running-process "$UDID" "$APP" -uiPreviewTab "${tab%%:*}"
+            sleep 6
+            xcrun simctl io "$UDID" screenshot --type=jpeg "/tmp/shots/${tab#*:}.jpg"
+          done
+
+      # Printed into the log as base64: every screen at half size, and the
+      # main ones in full.
+      - name: Print the screenshots
+        if: always()
+        run: |
+          mkdir -p /tmp/print
+          for f in /tmp/shots/*.jpg; do
+            sips -Z 960 -s format jpeg -s formatOptions 70 "$f" --out "/tmp/print/$(basename "$f" .jpg)-half.jpg" > /dev/null
+          done
+          for n in before-library before-watchlists 01-landing 02-drama 04-film-noir 08-add-titles 12-empty-list 14-search 15-empty-library; do
+            [ -f "/tmp/shots/$n.jpg" ] && sips -s format jpeg -s formatOptions 75 "/tmp/shots/$n.jpg" --out "/tmp/print/$n.jpg" > /dev/null
+          done
+          ls -l /tmp/print
+          for f in /tmp/print/*.jpg; do
+            echo "IMG-BEGIN $(basename "$f")"
+            base64 -b 8000 -i "$f"
+            echo "IMG-END $(basename "$f")"
+          done

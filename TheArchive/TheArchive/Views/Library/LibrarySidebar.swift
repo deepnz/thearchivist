@@ -1,19 +1,20 @@
 import SwiftUI
 
-/// The left column of the Library page: every title, then each watchlist.
+/// The left column of the Library page: the whole library, its films, its
+/// series, then each watchlist.
 ///
 /// Selection follows focus, so moving through the rows changes the grid beside
-/// them with no separate click.
-struct WatchlistSidebar: View {
+/// them with no separate click. The rows run down the page and the grid's
+/// buttons sit across from them, so reaching a button never passes over a row
+/// and switches the section on the way.
+struct LibrarySidebar: View {
+    @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
 
-    let onNewList: () -> Void
-    let onAddTitles: () -> Void
-    let onRename: (Watchlist) -> Void
-    let onDelete: (Watchlist) -> Void
+    let actions: WatchlistActions
 
     private enum Row: Hashable {
-        case allTitles
+        case library(TypeFilter)
         case list(String)
         case newList
     }
@@ -22,13 +23,17 @@ struct WatchlistSidebar: View {
 
     /// The row for what the grid is showing.
     private var selectedRow: Row {
-        watchlistVM.selectedList.map { Row.list($0.id) } ?? .allTitles
+        watchlistVM.selectedList.map { Row.list($0.id) } ?? .library(libraryVM.typeFilter)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            row("All Titles", .allTitles)
-                .padding(.top, 16)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(TypeFilter.allCases, id: \.self) { type in
+                    row(type.title, .library(type))
+                }
+            }
+            .padding(.top, 16)
 
             Text("WATCHLISTS")
                 .font(ArchiveTheme.captionFont())
@@ -48,10 +53,10 @@ struct WatchlistSidebar: View {
                                 // the first entry when the menu opens.
                                 Button("Add Titles") {
                                     watchlistVM.selectedListID = list.id
-                                    onAddTitles()
+                                    actions.addTitles()
                                 }
-                                Button("Rename") { onRename(list) }
-                                Button("Delete", role: .destructive) { onDelete(list) }
+                                Button("Rename") { actions.rename(list) }
+                                Button("Delete", role: .destructive) { actions.delete(list) }
                             }
                     }
 
@@ -69,6 +74,11 @@ struct WatchlistSidebar: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        // The page opens with focus here. Deferred a runloop turn because the
+        // rows do not exist yet when onAppear fires.
+        .onAppear {
+            DispatchQueue.main.async { focusedRow = selectedRow }
+        }
         .onChange(of: focusedRow) { _, row in
             if let row { select(row) }
         }
@@ -82,9 +92,13 @@ struct WatchlistSidebar: View {
 
     private func select(_ row: Row) {
         switch row {
-        case .allTitles:    watchlistVM.selectedListID = nil
-        case .list(let id): watchlistVM.selectedListID = id
-        case .newList:      break
+        case .library(let type):
+            watchlistVM.selectedListID = nil
+            libraryVM.typeFilter = type
+        case .list(let id):
+            watchlistVM.selectedListID = id
+        case .newList:
+            break
         }
     }
 
@@ -123,7 +137,7 @@ struct WatchlistSidebar: View {
     }
 
     private var newListButton: some View {
-        Button(action: onNewList) {
+        Button(action: actions.newList) {
             Label("New List", systemImage: "plus")
                 .font(ArchiveTheme.monoFont(size: 22))
                 .foregroundColor(ArchiveTheme.accent)

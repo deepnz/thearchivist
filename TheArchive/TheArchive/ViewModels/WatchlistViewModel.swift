@@ -5,8 +5,14 @@ import Combine
 final class WatchlistViewModel: ObservableObject {
     @Published var watchlists: [Watchlist] = []
 
-    /// The list the Library page is showing. Nil shows every title.
-    @Published var selectedListID: String? = nil
+    /// The list the Library page is showing. Nil shows the library itself.
+    @Published var selectedListID: String? = nil {
+        didSet { if selectedListID != oldValue { selectedGenre = nil } }
+    }
+
+    /// The genre narrowing that list. Every list opens whole, and the library
+    /// keeps its own genre for when you go back to it.
+    @Published var selectedGenre: String? = nil
 
     var selectedList: Watchlist? {
         watchlists.first { $0.id == selectedListID }
@@ -44,7 +50,7 @@ final class WatchlistViewModel: ObservableObject {
         return watchlists[i]
     }
 
-    /// Removes a list. If it was showing, the page returns to every title.
+    /// Removes a list. If it was showing, the page returns to the library.
     func remove(_ list: Watchlist) {
         watchlists.removeAll { $0.id == list.id }
         if selectedListID == list.id { selectedListID = nil }

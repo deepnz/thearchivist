@@ -2,8 +2,31 @@ import Foundation
 import Combine
 import Network
 
-// Hashable so it can key a @FocusState binding in the library toolbar.
-enum TypeFilter: Hashable { case all, film, series }
+// The library's own sections. Hashable so it can key a @FocusState binding in
+// the sidebar.
+enum TypeFilter: Hashable, CaseIterable {
+    case all, film, series
+
+    /// Its name in the sidebar, and above the grid.
+    var title: String {
+        switch self {
+        case .all:    return "All Titles"
+        case .film:   return "Films"
+        case .series: return "Series"
+        }
+    }
+}
+
+/// What the Library page shows for one section: its titles, and the genres to
+/// offer for them.
+struct LibraryPage {
+    let titles: [LibraryItem]
+    let genres: [String]
+    /// The genre applied. Nil when the section has no title in the chosen one:
+    /// applying it anyway would empty the grid, with no visible pill to clear it.
+    let genre: String?
+}
+
 enum SortOrder { case az, za, yearNewest, yearOldest, newestAdded }
 
 @MainActor
@@ -24,19 +47,15 @@ final class LibraryViewModel: ObservableObject {
     private let monitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "archive.network")
 
-    /// The titles the Library page shows: every title, or one watchlist's, with
-    /// the type, genre and sort applied.
-    func visibleItems(in list: Watchlist?) -> [LibraryItem] {
-        let filtered = Self.filter(Self.scope(items, to: list),
-                                   type: typeFilter, genre: selectedGenre, query: searchQuery)
-        return Self.sort(filtered, by: sortOrder)
-    }
-
-    /// The genres to offer for those titles, given the active type.
-    func genrePills(in list: Watchlist?) -> [String] {
-        let baseItems = Self.filter(Self.scope(items, to: list),
-                                    type: typeFilter, genre: nil, query: "")
-        return Self.genrePills(from: baseItems)
+    /// The page for a watchlist, or for the library section in `typeFilter`
+    /// when no list is given. A list shows its films and series together.
+    func page(for list: Watchlist?, genre: String?) -> LibraryPage {
+        let section = list.map { Self.scope(items, to: $0) }
+            ?? Self.filter(items, type: typeFilter, genre: nil, query: "")
+        let genres = Self.genrePills(from: section)
+        let active = genre.flatMap { genres.contains($0) ? $0 : nil }
+        let titles = Self.filter(section, type: .all, genre: active, query: searchQuery)
+        return LibraryPage(titles: Self.sort(titles, by: sortOrder), genres: genres, genre: active)
     }
 
     func startMonitoring() {
@@ -50,9 +69,8 @@ final class LibraryViewModel: ObservableObject {
 
     // MARK: - Static pure functions (testable without @MainActor)
 
-    /// The titles in a watchlist, or every title when no list is given.
-    nonisolated static func scope(_ items: [LibraryItem], to list: Watchlist?) -> [LibraryItem] {
-        guard let list else { return items }
+    /// The titles in a watchlist.
+    nonisolated static func scope(_ items: [LibraryItem], to list: Watchlist) -> [LibraryItem] {
         let ids = Set(list.itemIDs)
         return items.filter { ids.contains($0.iTunesID) }
     }

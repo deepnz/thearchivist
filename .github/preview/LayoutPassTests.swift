@@ -13,6 +13,8 @@ final class LayoutPassTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = true
         try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
+        // Kept for the workflow, which seeds the version on master with it.
+        try? Self.sample.write(to: shots.appendingPathComponent("sample.json"))
     }
 
     // MARK: - Walks
@@ -20,84 +22,106 @@ final class LayoutPassTests: XCTestCase {
     func test1_landing() throws {
         try launch(seeded: true)
         snap("01-landing")
-        press(.down)
+        press(.right)
+        press(.right, times: 2)
+        press(.up)
         press(.right, times: 4)
-        snap("02-genre")
         press(.down)
-        press(.right, times: 3)
-        snap("03-grid")
+        press(.right, times: 2)
+        snap("02-drama")
         press(.up)
         press(.up)
         press(.up)
-        snap("04-tab-bar")
         press(.down)
-        press(.left)
+        press(.left, times: 5)
+        snap("03-back-in-sidebar")
         press(.down)
-        snap("05-sidebar-list")
-        press(.right)
         press(.down)
         press(.down)
         press(.right)
-        press(.left)
-        press(.left)
-        snap("06-back-in-sidebar")
+        press(.down)
+        snap("04-film-noir")
+        press(.left, times: 2)
+        press(.up, times: 3)
     }
 
-    func test2_watchlist() throws {
-        try launch(seeded: true, "-uiPreviewTab", "1")
-        snap("07-watchlist")
-        press(.right, times: 3)
+    func test2_sort() throws {
+        try launch(seeded: true)
+        press(.right)
+        press(.up)
+        press(.up)
+        press(.select)
+        snap("05-sort-menu")
+        press(.down)
+        press(.select)
+        snap("06-sorted")
+    }
+
+    func test3_addTitles() throws {
+        try launch(seeded: true)
+        press(.down, times: 3)
+        press(.right)
+        press(.up)
+        press(.up)
+        snap("07-list-buttons")
+        press(.left, times: 3)
+        press(.up)
+        press(.down)
+        press(.up)
+        press(.up)
+        press(.left, times: 1)
         press(.select)
         snap("08-add-titles")
-        press(.down)
-        press(.right)
+        press(.select)
         press(.select)
         press(.up)
         press(.select)
-        snap("09-title-added")
-        press(.down)
-        press(.down)
-        press(.down)
-        press(.right, times: 2)
-        press(.left, times: 3)
-        snap("10-left-from-second-row")
+        snap("09-titles-added")
     }
 
-    func test3_detail() throws {
+    func test4_detail() throws {
         try launch(seeded: true)
-        press(.down)
-        press(.down)
-        press(.right, times: 2)
+        press(.right)
+        press(.right, times: 3)
         press(.select)
-        snap("11-detail")
+        snap("10-detail")
+        press(.right)
+        press(.select)
         press(.menu)
-        snap("12-back-from-detail")
+        snap("11-back-from-detail")
     }
 
-    func test4_lists() throws {
+    func test5_lists() throws {
         try launch(seeded: true)
-        press(.left)
-        press(.down, times: 5)
-        snap("13-empty-list")
+        press(.down, times: 7)
+        snap("12-empty-list")
         press(.right)
         press(.left)
         press(.down)
-        snap("14-new-list-row")
         press(.select)
-        snap("15-new-list-alert")
+        snap("13-new-list-alert")
         press(.menu)
-        press(.up, times: 7)
-        press(.right)
-        snap("16-search-tab")
     }
 
-    func test5_empty() throws {
+    func test6_tabs() throws {
+        try launch(seeded: true)
+        press(.up)
+        press(.right)
+        snap("14-search")
+        press(.left)
+        press(.down)
+        press(.home)
+        app.activate()
+        Thread.sleep(forTimeInterval: 2)
+        trace("back from home")
+    }
+
+    func test7_empty() throws {
         try launch(seeded: false)
-        snap("17-empty-library")
-        press(.down)
-        press(.down)
+        snap("15-empty-library")
+        press(.right)
         press(.select)
-        snap("18-search-from-empty")
+        snap("16-search-from-empty")
     }
 
     // MARK: - Remote
@@ -108,7 +132,7 @@ final class LayoutPassTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.7)
         }
         let names: [XCUIRemote.Button: String] = [.up: "up", .down: "down", .left: "left", .right: "right",
-                                                  .select: "select", .menu: "menu"]
+                                                  .select: "select", .menu: "menu", .home: "home"]
         trace("\(names[button] ?? "?") x\(times)")
     }
 

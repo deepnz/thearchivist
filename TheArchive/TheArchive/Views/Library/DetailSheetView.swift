@@ -253,24 +253,15 @@ struct DetailSheetView: View {
                     }
                 }
 
-                // Styled like the Search field: the tvOS default is an opaque
-                // white capsule that ignores the palette and sat in the middle
-                // of an otherwise sepia sheet.
+                // The system's own field. tvOS keeps its capsule even with
+                // .plain, so a box around it showed as two nested frames. Only
+                // the text colour changes, to stay readable when focus turns
+                // the capsule white.
                 TextField("Custom genre…", text: $customGenreInput)
-                    .textFieldStyle(.plain)
                     .font(ArchiveTheme.monoFont(size: 20))
                     .foregroundColor(customGenreFocused ? .black : ArchiveTheme.textPrimary)
                     .tint(ArchiveTheme.accent)
                     .focused($customGenreFocused)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(customGenreFocused
-                                ? ArchiveTheme.accent.opacity(0.85)
-                                : ArchiveTheme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4)
-                            .stroke(ArchiveTheme.border, lineWidth: 1)
-                    )
                     .onSubmit { addCustomGenre() }
                     .frame(maxWidth: 420)
             }

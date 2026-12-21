@@ -87,24 +87,18 @@ final class LayoutPassTests: XCTestCase {
         press(.select)
         press(.menu)
         snap("11-back-from-detail")
-        press(.select)
-        chipAndField()
     }
 
-    /// Run on master only, for the detail sheet as it was.
-    func test8_beforeDetail() throws {
+    /// Run on this branch and on master, for the detail sheet before and after.
+    func test8_detailSheet() throws {
         try launch(seeded: true, "-uiPreviewTab", "0")
-        press(.down, until: "Film: ")
+        if focusedLabel == "All Titles" { press(.right) } else { press(.down, until: "Film: ") }
         press(.right, until: "Citizen Kane")
         press(.select)
-        snap("10-detail")
-        chipAndField()
-    }
-
-    private func chipAndField() {
         press(.down)
         press(.right, until: "Drama")
         snap("20-genre-chip")
+        press(.left, times: 5)
         press(.down, until: "Custom genre")
         snap("21-genre-field")
     }

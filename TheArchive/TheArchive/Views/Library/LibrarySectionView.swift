@@ -16,6 +16,7 @@ struct LibrarySectionView: View {
     private enum Target: Hashable {
         case poster(String)
         case emptyAction
+        case addTitles
     }
 
     @FocusState private var focus: Target?
@@ -35,14 +36,19 @@ struct LibrarySectionView: View {
             // Everything here acts on a click, so it has a row to itself. The
             // pills below apply on focus: beside them, a button could only be
             // reached by passing over every genre and applying the last.
+            // Moving up into a list's buttons lands on Add Titles. Left to
+            // geometry it landed on Delete.
             titleRow
+                .defaultFocus($focus, .addTitles, priority: .userInitiated)
                 .focusSection()
 
             // Genre pills, their own focus section so moving down from the
             // buttons enters the row rather than jumping past it to the grid.
-            GenrePillsView(genres: page.genres, selected: $genre)
-                .padding(.vertical, 10)
-                .focusSection()
+            if !page.genres.isEmpty {
+                GenrePillsView(genres: page.genres, selected: $genre)
+                    .padding(.vertical, 10)
+                    .focusSection()
+            }
 
             // Offline banner
             if libraryVM.isOffline {
@@ -111,6 +117,7 @@ struct LibrarySectionView: View {
             HStack(spacing: 14) {
                 if let list {
                     listAction("Add Titles", icon: "plus", action: actions.addTitles)
+                        .focused($focus, equals: .addTitles)
                     listAction("Rename", icon: "pencil") { actions.rename(list) }
                         .accessibilityLabel("Rename \(list.name)")
                     // Deleting keeps its confirmation, and uses the crimson

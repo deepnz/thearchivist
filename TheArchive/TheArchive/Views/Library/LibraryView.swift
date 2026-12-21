@@ -39,8 +39,6 @@ struct LibraryView: View {
             ZStack(alignment: .top) {
                 ArchiveTheme.background.ignoresSafeArea()
 
-                header(for: page.titles)
-
                 // An explicit HStack rather than NavigationSplitView. The split
                 // view laid the grid out against the full screen width instead
                 // of the detail column, so the first poster column rendered
@@ -54,6 +52,7 @@ struct LibraryView: View {
                     Rectangle()
                         .fill(ArchiveTheme.border)
                         .frame(width: 1)
+                        .ignoresSafeArea(edges: .vertical)
 
                     LibrarySectionView(title: list?.name ?? libraryVM.typeFilter.title,
                                        list: list,
@@ -62,6 +61,10 @@ struct LibraryView: View {
                                        actions: actions,
                                        openSearch: openSearch)
                 }
+
+                // Last, so it draws over the sidebar, whose background runs up
+                // behind the tab bar.
+                header(for: page.titles)
             }
             .navigationDestination(for: LibraryItem.self) { item in
                 DetailSheetView(item: item)
@@ -102,7 +105,7 @@ struct LibraryView: View {
     /// centred and leaves both flanks empty, and neither view takes focus, so
     /// using that band costs nothing in navigation.
     private func header(for titles: [LibraryItem]) -> some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline) {
             scorecard(for: titles)
             Spacer()
             ArchiveWordmark()

@@ -60,6 +60,15 @@ final class LibraryViewModelTests: XCTestCase {
         XCTAssertEqual(pills, pills.sorted()) // alphabetical
     }
 
+    /// SwiftUI redraws a poster only when its title compares unequal.
+    @MainActor
+    func test_item_differsOnceWatched() {
+        let item = makeItem(title: "Inception", year: 2010, type: MediaType.film)
+        var watched = item
+        watched.watched = true
+        XCTAssertNotEqual(item, watched)
+    }
+
     /// A watchlist can hold an ID whose title has since left the library.
     func test_scope_returnsOnlyTheListsTitles() {
         let laura = makeItem(title: "Laura", year: 1944, type: MediaType.film)

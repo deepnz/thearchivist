@@ -36,6 +36,8 @@ final class LayoutPassTests: XCTestCase {
         press(.left, times: 5)
         snap("03-back-in-sidebar")
         press(.down)
+        press(.right)
+        press(.left)
         press(.down)
         press(.down)
         press(.right)
@@ -64,19 +66,15 @@ final class LayoutPassTests: XCTestCase {
         press(.up)
         press(.up)
         snap("07-list-buttons")
-        press(.left, times: 3)
-        press(.up)
-        press(.down)
-        press(.up)
-        press(.up)
-        press(.left, times: 1)
         press(.select)
+        if focusedLabel == "Done" { press(.down) }
         snap("08-add-titles")
         press(.select)
         press(.select)
         press(.up)
         press(.select)
         snap("09-titles-added")
+        press(.left, times: 3)
     }
 
     func test4_detail() throws {
@@ -101,6 +99,20 @@ final class LayoutPassTests: XCTestCase {
         press(.select)
         snap("13-new-list-alert")
         press(.menu)
+        // Deleting a list must leave focus somewhere, and not on a row that
+        // selects another list by accident.
+        press(.up)
+        press(.up)
+        press(.right)
+        press(.up)
+        press(.up)
+        press(.right, times: 2)
+        press(.select)
+        snap("17-delete-alert")
+        for _ in 0..<3 where focusedLabel != "Delete" { press(.right) }
+        press(.select)
+        snap("18-list-deleted")
+        press(.down)
     }
 
     func test6_tabs() throws {
@@ -109,7 +121,9 @@ final class LayoutPassTests: XCTestCase {
         press(.right)
         snap("14-search")
         press(.left)
+        snap("19-back-on-library-tab")
         press(.down)
+        press(.left)
         press(.home)
         app.activate()
         Thread.sleep(forTimeInterval: 2)
@@ -136,17 +150,22 @@ final class LayoutPassTests: XCTestCase {
         trace("\(names[button] ?? "?") x\(times)")
     }
 
+    private var focused: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+    }
+
+    private var focusedLabel: String { focused.exists ? focused.label : "" }
+
     private func trace(_ step: String) {
-        let focus = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "hasFocus == true")).firstMatch
-        let focused = focus.exists
+        let focus = focused
+        let described = focus.exists
             ? "'\(focus.label)' (\(focus.elementType.rawValue)) at \(Int(focus.frame.midX)),\(Int(focus.frame.midY))"
             : "nothing"
         let selected = app.buttons.matching(NSPredicate(format: "selected == true"))
             .allElementsBoundByIndex.map(\.label).joined(separator: " | ")
         let score = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ films?, [0-9]+ series")).firstMatch
-        print("TRACE \(name) \(step) -> focus \(focused); selected [\(selected)]; score \(score.exists ? score.label : "none")")
+        print("TRACE \(name) \(step) -> focus \(described); selected [\(selected)]; score \(score.exists ? score.label : "none")")
     }
 
     private func snap(_ file: String) {

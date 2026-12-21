@@ -84,7 +84,7 @@ struct AddTitlesView: View {
     private func add(_ item: LibraryItem) {
         let titles = candidates
         guard let list = watchlistVM.selectedList,
-              let i = titles.firstIndex(of: item),
+              let i = titles.firstIndex(where: { $0.id == item.id }),
               let updated = watchlistVM.add(item, to: list) else { return }
         // The title leaves the grid, and tvOS would leave nothing focused in
         // its place. Move on to the next one, so several can be added in a row.

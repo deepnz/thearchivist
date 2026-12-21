@@ -29,8 +29,10 @@ struct LibraryItem: Identifiable, Hashable {
     /// ternary of such strings, so both shapes need this.
     var yearText: String { String(year) }
 
+    // Equality is synthesized and covers every field. When it compared only the
+    // ID, SwiftUI saw no change in a title that had just been marked watched
+    // and kept its old poster card, without the checkmark.
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
-    static func == (lhs: LibraryItem, rhs: LibraryItem) -> Bool { lhs.id == rhs.id }
 
     // MARK: - CKRecord keys
     private enum Keys {

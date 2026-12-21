@@ -20,6 +20,7 @@ struct LibrarySidebar: View {
     }
 
     @FocusState private var focusedRow: Row?
+    @State private var hasOpened = false
 
     /// The row for what the grid is showing.
     private var selectedRow: Row {
@@ -74,9 +75,13 @@ struct LibrarySidebar: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        // The page opens with focus here. Deferred a runloop turn because the
-        // rows do not exist yet when onAppear fires.
+        // The app opens with focus here. Only once: this also fires when the
+        // Library tab is chosen again, and taking focus then pulled it out of
+        // the tab bar. Deferred a runloop turn because the rows do not exist
+        // yet when onAppear fires.
         .onAppear {
+            guard !hasOpened else { return }
+            hasOpened = true
             DispatchQueue.main.async { focusedRow = selectedRow }
         }
         .onChange(of: focusedRow) { _, row in

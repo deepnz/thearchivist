@@ -14,21 +14,44 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  PICK_SIMULATOR: |
+    udid=$(xcrun simctl list devices available -j \
+      | jq -r '[.devices | to_entries[] | select(.key | test("tvOS")) | .value[]
+                | select(.name | startswith("Apple TV"))] | last | .udid // empty')
+    xcrun simctl list devices | grep "$udid"
+    echo "UDID=$udid" >> "$GITHUB_ENV"
+
 jobs:
-  preview:
+  unit:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
       - name: Pick an Apple TV simulator
-        id: sim
+        run: eval "$PICK_SIMULATOR"
+      - name: Unit tests
         run: |
-          udid=$(xcrun simctl list devices available -j \
-            | jq -r '[.devices | to_entries[] | select(.key | test("tvOS")) | .value[]
-                      | select(.name | startswith("Apple TV"))] | last | .udid // empty')
-          xcrun simctl list devices | grep "$udid"
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          set -o pipefail
+          xcodebuild test -project TheArchive/TheArchive.xcodeproj -scheme TheArchive \
+            -destination "id=$UDID" -derivedDataPath dd \
+            -parallel-testing-enabled NO \
+            | tee unit.log | grep -E "(warning|error):|Test Case .* (passed|failed)|Executed|\*\* " || true
+          exit "${PIPESTATUS[0]}"
+
+  walk:
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tests: test1_landing test2_sort test3_addTitles
+          - tests: test4_detail test5_lists test6_tabs test7_empty
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick an Apple TV simulator
+        run: eval "$PICK_SIMULATOR"
 
       # The UI test target is still set up for iOS, and no scheme runs it, so
       # both are adjusted here rather than in the project.
@@ -40,52 +63,21 @@ jobs:
               "$schemes/TheArchive.xcscheme" > "$schemes/Preview.xcscheme"
           cp .github/preview/LayoutPassTests.swift TheArchive/TheArchiveUITests/
 
-      - name: Unit tests
-        run: |
-          set -o pipefail
-          xcodebuild test -project TheArchive/TheArchive.xcodeproj -scheme TheArchive \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath dd \
-            -parallel-testing-enabled NO \
-            | tee unit.log | grep -E "(warning|error):|Test Case .* (passed|failed)|Executed|\*\* " || true
-          exit "${PIPESTATUS[0]}"
-
       - name: Walk the app
-        if: always()
         env:
           TEST_RUNNER_SHOT_DIR: /tmp/shots
+          TESTS: ${{ matrix.tests }}
         run: |
           set -o pipefail
+          only=()
+          for t in $TESTS; do only+=("-only-testing:TheArchiveUITests/LayoutPassTests/$t"); done
           xcodebuild test -project TheArchive/TheArchive.xcodeproj -scheme Preview \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath dd \
-            -parallel-testing-enabled NO \
-            -only-testing:TheArchiveUITests/LayoutPassTests \
+            -destination "id=$UDID" -derivedDataPath dd \
+            -parallel-testing-enabled NO "${only[@]}" \
             SUPPORTED_PLATFORMS="appletvos appletvsimulator" TARGETED_DEVICE_FAMILY=3 \
             TVOS_DEPLOYMENT_TARGET=17.0 \
             | tee ui.log | grep -E "error:|TRACE|Test Case .* (passed|failed)|Executed|\*\* " || true
           exit "${PIPESTATUS[0]}"
-
-      # The same library in the version on master, for a before and after.
-      - name: Capture the version on master
-        if: always()
-        env:
-          UDID: ${{ steps.sim.outputs.udid }}
-          APP: deepak-nalla.TheArchive
-        run: |
-          git fetch --depth 1 origin master
-          git worktree add ../base FETCH_HEAD
-          xcodebuild build -project ../base/TheArchive/TheArchive.xcodeproj -scheme TheArchive \
-            -destination "id=$UDID" -derivedDataPath ../dd-base > base.log || { tail -40 base.log; exit 1; }
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" ../dd-base/Build/Products/Debug-appletvsimulator/TheArchive.app
-          data=$(xcrun simctl get_app_container "$UDID" "$APP" data)
-          mkdir -p "$data/Documents"
-          for tab in 0:before-library 1:before-watchlists; do
-            cp /tmp/shots/sample.json "$data/Documents/sim-dev-store.json"
-            xcrun simctl launch --terminate-running-process "$UDID" "$APP" -uiPreviewTab "${tab%%:*}"
-            sleep 6
-            xcrun simctl io "$UDID" screenshot --type=jpeg "/tmp/shots/${tab#*:}.jpg"
-          done
 
       # Printed into the log as base64: every screen at half size, and the
       # main ones in full.
@@ -96,8 +88,10 @@ jobs:
           for f in /tmp/shots/*.jpg; do
             sips -Z 960 -s format jpeg -s formatOptions 70 "$f" --out "/tmp/print/$(basename "$f" .jpg)-half.jpg" > /dev/null
           done
-          for n in before-library before-watchlists 01-landing 02-drama 04-film-noir 08-add-titles 12-empty-list 14-search 15-empty-library; do
-            [ -f "/tmp/shots/$n.jpg" ] && sips -s format jpeg -s formatOptions 75 "/tmp/shots/$n.jpg" --out "/tmp/print/$n.jpg" > /dev/null
+          for n in 01-landing 02-drama 04-film-noir 07-list-buttons 08-add-titles 12-empty-list 14-search 15-empty-library; do
+            if [ -f "/tmp/shots/$n.jpg" ]; then
+              sips -s format jpeg -s formatOptions 80 "/tmp/shots/$n.jpg" --out "/tmp/print/$n.jpg" > /dev/null
+            fi
           done
           ls -l /tmp/print
           for f in /tmp/print/*.jpg; do

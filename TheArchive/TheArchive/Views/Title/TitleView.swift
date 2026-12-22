@@ -299,6 +299,7 @@ struct TitleView: View {
             if let synopsis = title.synopsis {
                 description(synopsis)
                     .padding(.top, 24)
+                    .layoutPriority(-1)
             }
 
             // Far enough apart for the one in focus to grow.
@@ -323,17 +324,19 @@ struct TitleView: View {
             .padding(.top, 30)
 
             // A title is tagged once it is in the library, where the genres
-            // sort it.
-            if let item {
-                genres(of: item)
-                    .padding(.top, 32)
-                    .transition(.opacity)
-            }
+            // sort it. Until then they only take up their place, so nothing
+            // above them moves when they appear.
+            genres(of: item)
+                .padding(.top, 32)
+                .opacity(item == nil ? 0 : 1)
+                .disabled(item == nil)
+                .accessibilityHidden(item == nil)
 
             // Below the controls, which it would push down as it arrives.
             if let synopsis = details?.synopsis {
                 description(synopsis)
                     .padding(.top, 32)
+                    .layoutPriority(-1)
                     .transition(.opacity)
             }
         }
@@ -341,12 +344,14 @@ struct TitleView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: details == nil)
     }
 
+    /// The store's description. It has no line limit: with a layout priority
+    /// below the rest of the column, it gets the height they leave, and is cut
+    /// off only where the page ends.
     private func description(_ text: String) -> some View {
         Text(text)
             .font(ArchiveTheme.bodyFont(size: ArchiveTheme.calloutSize))
             .foregroundColor(ArchiveTheme.textPrimary.opacity(0.85))
             .lineSpacing(6)
-            .lineLimit(8)
     }
 
     /// The title's catalogue number, stamped in when it gets one.
@@ -369,8 +374,9 @@ struct TitleView: View {
         .animation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.35), value: label)
     }
 
-    private func genres(of item: LibraryItem) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func genres(of item: LibraryItem?) -> some View {
+        let chosen = item?.genres ?? title.tags
+        return VStack(alignment: .leading, spacing: 14) {
             PerforationStrip()
                 .padding(.bottom, 12)
             Text("GENRES")
@@ -378,8 +384,8 @@ struct TitleView: View {
                 .foregroundColor(ArchiveTheme.textMuted)
                 .kerning(3)
             FlowLayout(spacing: 12) {
-                ForEach(Genre.common + item.genres.filter { !Genre.common.contains($0) }, id: \.self) { genre in
-                    let isOn = item.genres.contains(genre)
+                ForEach(Genre.common + chosen.filter { !Genre.common.contains($0) }, id: \.self) { genre in
+                    let isOn = chosen.contains(genre)
                     Button { actions.toggle(genre: genre) } label: {
                         chip(genre, tint: isOn ? ArchiveTheme.accent : ArchiveTheme.textMuted, isOn: isOn)
                     }

@@ -49,6 +49,9 @@ nonisolated struct iTunesResult: CatalogueTitle, Identifiable, Hashable {
     /// How many episodes a season has.
     var episodes: Int? = nil
 
+    /// The tags it gets when it is added.
+    var tags: [String] { genre.map { Genre.tags(from: [$0]) } ?? [] }
+
     /// Running time or episode count, such as "2 h 6 min" or "10 episodes".
     var length: String? {
         if let episodes, type == .series {

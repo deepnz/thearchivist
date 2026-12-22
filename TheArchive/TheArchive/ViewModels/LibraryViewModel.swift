@@ -186,7 +186,7 @@ final class LibraryViewModel: ObservableObject {
             artworkURL: result.artworkURL,
             // Apple's own genre seeds the tags, so a title arrives filterable
             // rather than untagged. The title page can change it.
-            genres: result.genre.map { Genre.tags(from: [$0]) } ?? [],
+            genres: result.tags,
             watched: false,
             dateAdded: Date()
         )

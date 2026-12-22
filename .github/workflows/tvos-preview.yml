@@ -43,6 +43,12 @@ jobs:
       - name: Walk the app
         run: .github/preview/walk.sh "$UDID" /tmp/shots ${{ matrix.tests }}
 
+      - name: Show the live requests
+        if: always() && contains(matrix.tests, 'live')
+        run: |
+          xcrun simctl spawn "$UDID" log show --last 25m --style compact \
+            --predicate 'eventMessage CONTAINS "REQ "' | grep -o '[0-9:.]* .*REQ .*' || true
+
       # Printed into the log as base64, at half size.
       - name: Print the screenshots
         if: always()

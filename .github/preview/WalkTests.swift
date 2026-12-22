@@ -605,6 +605,10 @@ final class WalkTests: XCTestCase {
         let isThere = card.waitForExistence(timeout: 25)
         let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
         print("TRACE \(isThere ? "OK  " : "FAIL") results for \(title) after \(seconds) s")
+        if !isThere {
+            print("TRACE page says \(app.staticTexts.allElementsBoundByIndex.prefix(12).map(\.label))")
+            snap("fail-\(title.replacingOccurrences(of: " ", with: "-"))")
+        }
         XCTAssertTrue(isThere, "no results for \(title)")
         // For the posters.
         settle(3)

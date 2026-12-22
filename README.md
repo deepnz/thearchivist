@@ -3,7 +3,7 @@
 A private catalogue for the films and television you care about, built for Apple TV.
 
 Search the iTunes catalogue, add a title, and it takes its place in your collection
-with a catalogue number of its own — `MV-0001` for films, `SV-0001` for series. Tag it
+with a catalogue number of its own — `MV-0001` for films, `SV-0001` for TV shows. Tag it
 by genre, mark it watched, file it into as many watchlists as you like, and open it
 straight in the Apple TV app when you want to watch it.
 
@@ -13,7 +13,7 @@ server of mine in the middle.
 
 ## Features
 
-- Search millions of films and TV series through the iTunes Search API
+- Search millions of films and TV shows through the iTunes Search API
 - Sequential catalogue numbers, archive-style
 - Genre tagging, including custom genres
 - Watchlists, with a title free to belong to several at once

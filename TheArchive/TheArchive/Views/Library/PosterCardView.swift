@@ -99,7 +99,7 @@ struct PosterCardView: View {
                 Circle()
                     .fill(item.type == .film ? ArchiveTheme.accent : ArchiveTheme.accent2)
                     .frame(width: 6, height: 6)
-                Text(item.type == .film ? "\(item.yearText) · FILM" : "SERIES · \(item.yearText)")
+                Text(item.type == .film ? "\(item.yearText) · FILM" : "TV SHOW · \(item.yearText)")
                     .font(ArchiveTheme.monoFont(size: 18))
                     .foregroundColor(ArchiveTheme.textMuted)
                     .kerning(1)
@@ -119,7 +119,7 @@ struct PosterCardView: View {
         // Collapse the card's four Text descendants into one announcement.
         // Without this VoiceOver reads the catalog ID, genre and title instead.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.type == .film ? "Film" : "Series"): \(item.title), "
+        .accessibilityLabel("\(item.type == .film ? "Film" : "TV show"): \(item.title), "
                             + "\(item.yearText)\(item.watched ? ", watched" : "")")
     }
 }

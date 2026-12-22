@@ -12,7 +12,16 @@ enum TypeFilter: Hashable, CaseIterable {
         switch self {
         case .all:    return "All Titles"
         case .film:   return "Films"
-        case .series: return "Series"
+        case .series: return "TV Shows"
+        }
+    }
+
+    /// The same, inside a sentence. Lowercasing `title` would print "tv shows".
+    var noun: String {
+        switch self {
+        case .all:    return "titles"
+        case .film:   return "films"
+        case .series: return "TV shows"
         }
     }
 }
@@ -48,7 +57,7 @@ final class LibraryViewModel: ObservableObject {
     private let monitorQueue = DispatchQueue(label: "archive.network")
 
     /// The page for a watchlist, or for the library section in `typeFilter`
-    /// when no list is given. A list shows its films and series together.
+    /// when no list is given. A list shows its films and TV shows together.
     func page(for list: Watchlist?, genre: String?) -> LibraryPage {
         let section = list.map { Self.scope(items, to: $0) }
             ?? Self.filter(items, type: typeFilter, genre: nil, query: "")

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The left column of the Library page: the whole library, its films, its
-/// series, then each watchlist.
+/// The left column of the Library page: the whole library, its films, its TV
+/// shows, then each watchlist.
 ///
 /// Selection follows focus, so moving through the rows changes the grid beside
 /// them with no separate click. The rows run down the page and the grid's

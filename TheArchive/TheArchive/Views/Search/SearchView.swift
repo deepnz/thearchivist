@@ -115,7 +115,7 @@ struct SearchView: View {
                     .font(ArchiveTheme.bodyFont(size: 22))
                     .foregroundColor(ArchiveTheme.textPrimary)
                     .lineLimit(2)
-                Text(result.type == .film ? "\(result.yearText) · FILM" : "SERIES · \(result.yearText)")
+                Text(result.type == .film ? "\(result.yearText) · FILM" : "TV SHOW · \(result.yearText)")
                     .font(ArchiveTheme.monoFont(size: 18))
                     .foregroundColor(ArchiveTheme.textMuted)
                     .lineLimit(1)

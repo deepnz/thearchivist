@@ -45,7 +45,7 @@ struct DetailSheetView: View {
 
                     VStack(alignment: .leading, spacing: 14) {
                         factRow("TYPE", currentItem.type == .film ? "Motion Picture"
-                                                                 : "Television Series")
+                                                                 : "TV Show")
                         factRow("YEAR", currentItem.yearText)
                         factRow("STATUS", currentItem.watched ? "Watched" : "Unwatched")
                         factRow("ADDED", currentItem.dateAdded

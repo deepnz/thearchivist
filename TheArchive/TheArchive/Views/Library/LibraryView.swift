@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The landing page, holding the library and the watchlists together.
 ///
-/// The sidebar picks the section: every title, films, series, or a watchlist.
+/// The sidebar picks the section: every title, films, TV shows, or a watchlist.
 /// The genre pills and the sort then apply to whichever is showing, so there
 /// is one grid and one set of controls instead of two similar tabs.
 struct LibraryView: View {
@@ -117,34 +117,36 @@ struct LibraryView: View {
         .allowsHitTesting(false)
     }
 
-    /// Scorecard: how many films and series the grid is showing, as one small
+    /// Scorecard: how many films and TV shows the grid is showing, as one small
     /// line. The numerals keep Playfair Display, the display face used for
     /// titles throughout, so the counts read as part of the same set rather
-    /// than as UI chrome.
+    /// than as UI chrome. Spaced to stay inside the sidebar with a few hundred
+    /// titles.
     private func scorecard(for titles: [LibraryItem]) -> some View {
         let films = titles.filter { $0.type == .film }.count
-        let series = titles.count - films
+        let shows = titles.count - films
         let filmLabel = films == 1 ? "film" : "films"
-        return HStack(alignment: .firstTextBaseline, spacing: 16) {
+        let showLabel = shows == 1 ? "TV show" : "TV shows"
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
             score(films, filmLabel.uppercased())
             Text("·")
                 .font(ArchiveTheme.captionFont())
                 .foregroundColor(ArchiveTheme.textMuted)
-            score(series, "SERIES")
+            score(shows, showLabel.uppercased())
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(films) \(filmLabel), \(series) series")
+        .accessibilityLabel("\(films) \(filmLabel), \(shows) \(showLabel)")
     }
 
     private func score(_ value: Int, _ label: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(String(value))
                 .font(ArchiveTheme.titleFont(size: 36))
                 .foregroundColor(ArchiveTheme.accent)
             Text(label)
                 .font(ArchiveTheme.captionFont())
                 .foregroundColor(ArchiveTheme.textMuted)
-                .kerning(3)
+                .kerning(2)
         }
     }
 

@@ -236,12 +236,12 @@ struct LibrarySectionView: View {
             } else {
                 // Library is the landing page, so a new library needs a way
                 // on to Search from here. A library of films still has an
-                // empty Series section, and "nothing here yet" there would
+                // empty TV Shows section, and "nothing here yet" there would
                 // read as though the films had gone.
                 if libraryVM.items.isEmpty {
                     emptyMessage("Nothing here yet", "Search Apple TV to add your first title.")
                 } else {
-                    emptyMessage("No \(title.lowercased()) yet", "Search Apple TV to add one.")
+                    emptyMessage("No \(libraryVM.typeFilter.noun) yet", "Search Apple TV to add one.")
                 }
                 emptyButton("Search Apple TV", icon: "magnifyingglass", action: openSearch)
             }

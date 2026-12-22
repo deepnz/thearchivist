@@ -37,6 +37,7 @@ struct BarbershopStripe: View {
             }
         }
         .frame(height: 4)
+        .clipped()
     }
 }
 
@@ -57,6 +58,7 @@ struct PerforationStrip: View {
             }
         }
         .frame(height: 6)
+        .clipped()
     }
 }
 
@@ -203,8 +205,8 @@ struct ArchiveFocusButtonStyle: ButtonStyle {
     }
 }
 
-// Focus treatment for poster cards in every grid: Library, Add Titles and
-// Search results.
+// Focus treatment for poster cards everywhere: Library, Add Titles and search
+// results.
 //
 // Those grids used `.plain`, whose tvOS focus effect is a slight lift with no
 // colour, so the focused poster was hard to pick out from across a room and
@@ -236,20 +238,22 @@ struct ArchivePosterButtonStyle: ButtonStyle {
 
 // Spacing for the poster grids, shared so every grid leaves room for the
 // focus lift above. 220pt cards with 20pt gaps fit five columns beside the
-// Library's sidebar and seven across the full width of Search. Cards sit at
-// the leading edge of their columns, so the first one lines up with the
-// controls above the grid.
+// Library's sidebar and seven across a full screen. Cards sit at the leading
+// edge of their columns, so the first one lines up with the controls above the
+// grid. The rows of search results use the same gap between cards.
 enum ArchiveGrid {
     static let columns = [GridItem(.adaptive(minimum: 220), spacing: 20, alignment: .topLeading)]
     static let rowSpacing: CGFloat = 40
 }
 
-// Gold-filled label for a screen's main action, such as Done or Search Apple
-// TV. Pair it with ArchiveFocusButtonStyle and a textPrimary ring: a gold ring
-// is invisible against the fill.
-struct ArchiveFilledLabel: View {
+// Label for a labelled button. A screen's main action is filled with gold and
+// the others are outlined, so there is one obvious thing to press.
+struct ArchiveButtonLabel: View {
     let title: String
     var systemImage: String? = nil
+    var isFilled = false
+    /// Stretches the label across the space it is given.
+    var expands = false
 
     var body: some View {
         Group {
@@ -259,12 +263,27 @@ struct ArchiveFilledLabel: View {
                 Text(title)
             }
         }
-        .font(ArchiveTheme.bodyFont(size: 20).weight(.bold))
-        .foregroundColor(.black)
-        .padding(.horizontal, 32)
-        .padding(.vertical, 14)
-        .background(ArchiveTheme.accent)
+        .font(ArchiveTheme.bodyFont(size: 24).weight(.bold))
+        .lineLimit(1)
+        .foregroundColor(isFilled ? .black : ArchiveTheme.textPrimary)
+        .padding(.horizontal, expands ? 12 : 32)
+        .frame(maxWidth: expands ? .infinity : nil)
+        .frame(height: 66)
+        .background(isFilled ? ArchiveTheme.accent : ArchiveTheme.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(ArchiveTheme.border, lineWidth: isFilled ? 0 : 1)
+        )
         .cornerRadius(6)
+    }
+}
+
+extension ButtonStyle where Self == ArchiveFocusButtonStyle {
+    /// For `ArchiveButtonLabel`. A gold ring is invisible against the gold
+    /// fill, so a filled button gets a cream one.
+    static func archiveLabel(isFilled: Bool = false) -> ArchiveFocusButtonStyle {
+        ArchiveFocusButtonStyle(ring: isFilled ? ArchiveTheme.textPrimary : ArchiveTheme.accent,
+                                cornerRadius: 6)
     }
 }
 

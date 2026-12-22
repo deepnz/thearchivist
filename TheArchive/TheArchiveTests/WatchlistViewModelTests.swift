@@ -4,24 +4,23 @@ import XCTest
 @MainActor
 final class WatchlistViewModelTests: XCTestCase {
 
-    private func makeItem(iTunesID: String) -> TheArchive.LibraryItem {
-        TheArchive.LibraryItem(id: UUID().uuidString, catalogID: "MV-0001", iTunesID: iTunesID,
-                               title: "Laura", year: 1944, type: .film, artworkURL: "",
-                               genres: [], watched: false, dateAdded: Date())
-    }
+    private let store = FakeStore()
 
     private func makeViewModel(_ lists: Watchlist...) -> WatchlistViewModel {
-        let vm = WatchlistViewModel()
+        let vm = WatchlistViewModel(store: store)
         vm.watchlists = lists
         return vm
     }
 
-    /// The page should open a new list straight away, ready for titles.
-    func test_createList_selectsIt() {
+    /// The Library page opens a list it makes. One made on a title's page must
+    /// not move the Library page to it.
+    func test_createList_doesNotOpenIt() async {
         let vm = makeViewModel()
-        let created = vm.createList(named: "  Film Noir ")
+        let created = vm.createList(named: "  Film Noir ", holding: ["111"])
         XCTAssertEqual(created?.name, "Film Noir")
-        XCTAssertEqual(vm.selectedList?.id, created?.id)
+        XCTAssertNil(vm.selectedListID)
+        await settle()
+        XCTAssertEqual(store.savedLists.map(\.itemIDs), [["111"]])
     }
 
     func test_createList_ignoresBlankName() {
@@ -33,17 +32,61 @@ final class WatchlistViewModelTests: XCTestCase {
     func test_rename_keepsTitles() {
         let list = Watchlist(id: "a", name: "Noir", itemIDs: ["111"])
         let vm = makeViewModel(list)
-        let renamed = vm.rename(list, to: "Film Noir")
-        XCTAssertEqual(renamed?.name, "Film Noir")
+        vm.rename(list, to: "Film Noir")
+        vm.rename(list, to: "  ")
         XCTAssertEqual(vm.watchlists[0].name, "Film Noir")
         XCTAssertEqual(vm.watchlists[0].itemIDs, ["111"])
     }
 
-    func test_add_skipsTitleAlreadyInList() {
-        let list = Watchlist(id: "a", name: "Noir", itemIDs: ["111"])
-        let vm = makeViewModel(list)
-        XCTAssertNil(vm.add(makeItem(iTunesID: "111"), to: list))
-        XCTAssertEqual(vm.add(makeItem(iTunesID: "222"), to: list)?.itemIDs, ["111", "222"])
+    func test_add_skipsTitleAlreadyInList() async {
+        let vm = makeViewModel(Watchlist(id: "a", name: "Noir", itemIDs: ["111"]))
+        vm.add("111", to: "a")
+        await settle()
+        XCTAssertTrue(store.savedLists.isEmpty)
+        vm.add("222", to: "a")
+        vm.take("111", off: "a")
+        XCTAssertEqual(vm.watchlists[0].itemIDs, ["222"])
+        await settle()
+        XCTAssertEqual(store.savedLists.last?.itemIDs, ["222"])
+    }
+
+    /// SwiftUI redraws a list's row only when the list compares unequal.
+    func test_list_differsOnceItGainsATitle() {
+        let list = Watchlist(id: "a", name: "Noir", itemIDs: [])
+        var longer = list
+        longer.itemIDs = ["111"]
+        XCTAssertNotEqual(list, longer)
+    }
+
+    /// Quick picks in a row are sent as one more save, holding all of them.
+    func test_addsDuringASave_areKept() async {
+        let vm = makeViewModel(Watchlist(id: "a", name: "Noir", itemIDs: []))
+        store.isHolding = true
+        vm.add("111", to: "a")
+        await settle()
+        vm.add("222", to: "a")
+        vm.add("333", to: "a")
+        await store.release()
+        XCTAssertEqual(vm.watchlists[0].itemIDs, ["111", "222", "333"])
+        XCTAssertEqual(store.savedLists.map(\.itemIDs), [["111"], ["111", "222", "333"]])
+    }
+
+    /// Both Apple TVs' additions stay, and so do both of their removals.
+    func test_merge_keepsChangesFromBothSides() {
+        XCTAssertEqual(Watchlist.merge(["1", "2", "3"], with: ["1", "2", "4"], since: ["1", "2"]),
+                       ["1", "2", "4", "3"])
+        XCTAssertEqual(Watchlist.merge(["2"], with: ["1", "2", "4"], since: ["1", "2"]), ["2", "4"])
+        XCTAssertEqual(Watchlist.merge(["1", "2"], with: ["2"], since: ["1", "2"]), ["2"])
+        XCTAssertEqual(Watchlist.merge(["1", "3"], with: ["1", "2"], since: []), ["1", "2", "3"])
+    }
+
+    func test_pruneStale_savesOnlyListsThatChange() async {
+        let vm = makeViewModel(Watchlist(id: "a", name: "Noir", itemIDs: ["1", "gone"]),
+                               Watchlist(id: "b", name: "Westerns", itemIDs: ["1"]))
+        vm.pruneStale(liveITunesIDs: ["1"])
+        await settle()
+        XCTAssertEqual(vm.watchlists.map(\.itemIDs), [["1"], ["1"]])
+        XCTAssertEqual(store.savedLists.map(\.id), ["a"])
     }
 
     /// A genre picked in one list must not narrow the next.
@@ -65,6 +108,20 @@ final class WatchlistViewModelTests: XCTestCase {
         vm.remove(noir)
         XCTAssertNil(vm.selectedListID)
         XCTAssertEqual(vm.watchlists.map(\.id), ["b"])
+    }
+
+    /// A list the store could not delete is still there, in the same place.
+    func test_removeThatFails_bringsTheListBack() async {
+        let vm = makeViewModel()
+        vm.createList(named: "Noir")
+        vm.createList(named: "Westerns")
+        await settle()
+        store.isOffline = true
+        vm.remove(vm.watchlists[0])
+        XCTAssertEqual(vm.watchlists.map(\.name), ["Westerns"])
+        await settle()
+        XCTAssertEqual(vm.watchlists.map(\.name), ["Noir", "Westerns"])
+        XCTAssertEqual(vm.removalFailure?.name, "Noir")
     }
 
     func test_remove_otherList_keepsSelection() {

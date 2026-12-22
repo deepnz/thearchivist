@@ -56,6 +56,17 @@ final class LibraryViewModelTests: XCTestCase {
         XCTAssertEqual(LibraryViewModel.sort(items, by: .za).map(\.title), ["Zoolander", "Alien"])
     }
 
+    /// Season 10 used to sort between seasons 1 and 2.
+    func test_sort_putsSeasonsInOrder() {
+        let items = ["Lost, Season 10", "Lost, Season 2", "Lost, Season 1"].map {
+            makeItem(title: $0, year: 2004, type: MediaType.series)
+        }
+        let inOrder = ["Lost, Season 1", "Lost, Season 2", "Lost, Season 10"]
+        XCTAssertEqual(LibraryViewModel.sort(items, by: .az).map(\.title), inOrder)
+        XCTAssertEqual(LibraryViewModel.sort(items, by: .za).map(\.title), inOrder.reversed())
+        XCTAssertEqual(LibraryViewModel.sort(items, by: .yearNewest).map(\.title), inOrder)
+    }
+
     func test_sortByYear() {
         let items = [
             makeItem(title: "Heat", year: 1995, type: MediaType.film),
@@ -118,7 +129,7 @@ final class LibraryViewModelTests: XCTestCase {
     /// and series together, whichever section was showing before it.
     @MainActor
     func test_page_typeNarrowsTheLibraryButNotAList() {
-        let vm = LibraryViewModel()
+        let vm = LibraryViewModel(store: FakeStore())
         let laura = makeItem(title: "Laura", year: 1944, type: MediaType.film, genres: ["Mystery"])
         let gilda = makeItem(title: "Gilda", year: 1946, type: MediaType.film, genres: ["Drama"])
         let peaks = makeItem(title: "Twin Peaks", year: 1990, type: MediaType.series, genres: ["Crime"])
@@ -135,7 +146,7 @@ final class LibraryViewModelTests: XCTestCase {
     /// would empty the grid with no pill to clear it.
     @MainActor
     func test_page_ignoresGenreTheSectionLacks() {
-        let vm = LibraryViewModel()
+        let vm = LibraryViewModel(store: FakeStore())
         vm.items = [
             makeItem(title: "Laura", year: 1944, type: MediaType.film, genres: ["Mystery"]),
             makeItem(title: "Twin Peaks", year: 1990, type: MediaType.series, genres: ["Crime"]),
@@ -147,5 +158,148 @@ final class LibraryViewModelTests: XCTestCase {
         vm.typeFilter = .series
         XCTAssertEqual(vm.page(for: nil, genre: "Mystery").titles.map(\.title), ["Twin Peaks"])
         XCTAssertNil(vm.page(for: nil, genre: "Mystery").genre)
+    }
+}
+
+// MARK: - Adding, changing and removing
+
+@MainActor
+extension LibraryViewModelTests {
+
+    /// Pressing Add twice in the seconds before the title appeared used to add
+    /// it twice.
+    func test_add_twice_addsOnce() async {
+        let store = FakeStore()
+        store.isHolding = true
+        let vm = LibraryViewModel(store: store)
+        vm.add(.sample())
+        await settle()
+        vm.add(.sample())
+        await store.release()
+        XCTAssertEqual(vm.items.count, 1)
+        XCTAssertEqual(store.savedItems.count, 1)
+    }
+
+    /// It shows at once and gets its number when the store has one.
+    func test_add_showsBeforeItIsNumbered() async {
+        let vm = LibraryViewModel(store: FakeStore())
+        let added = vm.add(.sample(genre: "Drama"))
+        XCTAssertNil(added.catalogNumber)
+        XCTAssertEqual(added.catalogLabel, "MV-····")
+        XCTAssertEqual(vm.items.map(\.title), ["Laura"])
+        XCTAssertEqual(vm.items[0].genres, ["Drama"])
+        await settle()
+        XCTAssertEqual(vm.items[0].catalogID, "MV-0001")
+    }
+
+    /// Films and TV shows are numbered apart, each above the highest in use.
+    func test_add_numbersAboveTheLibrary() async {
+        let vm = LibraryViewModel(store: FakeStore())
+        var old = makeItem(title: "Gilda", year: 1946, type: .film)
+        old.catalogID = "MV-0041"
+        vm.items = [old]
+        vm.add(.sample())
+        vm.add(.sample(id: "2", title: "Columbo, Season 1", type: .series))
+        await settle()
+        XCTAssertEqual(vm.items.map(\.catalogID), ["MV-0041", "MV-0042", "SV-0001"])
+    }
+
+    /// Edits made while a save is on its way used to be undone by its reply.
+    func test_editsDuringASave_areKeptAndSaved() async {
+        let store = FakeStore()
+        let vm = LibraryViewModel(store: store)
+        let id = vm.add(.sample()).id
+        await settle()
+        store.isHolding = true
+        vm.update(id) { $0.watched = true }
+        await settle()
+        vm.update(id) { $0.genres = ["Mystery"] }
+        vm.update(id) { $0.genres = ["Mystery", "Drama"] }
+        await store.release()
+
+        XCTAssertEqual(vm.items[0].genres, ["Mystery", "Drama"])
+        XCTAssertTrue(vm.items[0].watched)
+        XCTAssertEqual(store.savedItems.map(\.genres), [[], [], ["Mystery", "Drama"]])
+        XCTAssertNotNil(vm.items[0].ckRecord)
+    }
+
+    func test_update_withoutAChange_savesNothing() async {
+        let store = FakeStore()
+        let vm = LibraryViewModel(store: store)
+        let id = vm.add(.sample()).id
+        await settle()
+        vm.update(id) { $0.watched = false }
+        await settle()
+        XCTAssertEqual(store.savedItems.count, 1)
+    }
+
+    /// Added offline: kept, reported, and saved with a number once back online.
+    func test_addOffline_isSavedOnceBackOnline() async {
+        let store = FakeStore()
+        store.isOffline = true
+        let vm = LibraryViewModel(store: store)
+        let id = vm.add(.sample()).id
+        await settle()
+        XCTAssertEqual(vm.unsavedIDs, [id])
+        XCTAssertNil(vm.items[0].catalogNumber)
+
+        store.isOffline = false
+        vm.retryUnsaved()
+        await settle()
+        XCTAssertTrue(vm.unsavedIDs.isEmpty)
+        XCTAssertEqual(store.savedItems.map(\.catalogID), ["MV-0001"])
+    }
+
+    /// Removed while its first save is still going: the delete has to follow
+    /// the save, or the title would be back at the next launch.
+    func test_removeDuringASave_deletesAfterIt() async {
+        let store = FakeStore()
+        store.isHolding = true
+        let vm = LibraryViewModel(store: store)
+        let item = vm.add(.sample())
+        await settle()
+        vm.remove(item)
+        XCTAssertTrue(vm.items.isEmpty)
+        XCTAssertEqual(store.deletedItemIDs, [])
+        await store.release()
+        XCTAssertEqual(store.savedItems.count, 1)
+        XCTAssertEqual(store.deletedItemIDs, ["1"])
+        XCTAssertTrue(vm.items.isEmpty)
+    }
+
+    /// Never saved, so there is nothing to delete, online or not.
+    func test_remove_ofATitleNeverSaved_staysRemoved() async {
+        let store = FakeStore()
+        store.isOffline = true
+        let vm = LibraryViewModel(store: store)
+        let item = vm.add(.sample())
+        await settle()
+        vm.remove(item)
+        await settle()
+        XCTAssertTrue(vm.items.isEmpty)
+        XCTAssertTrue(vm.unsavedIDs.isEmpty)
+        XCTAssertNil(vm.removalFailure)
+    }
+
+    /// Titles saved as "MV-????" get a number the next time the library loads.
+    func test_load_numbersTitlesThatHaveNone() async {
+        let vm = LibraryViewModel(store: FakeStore())
+        var numbered = makeItem(title: "Gilda", year: 1946, type: .film)
+        numbered.catalogID = "MV-0007"
+        var waiting = makeItem(title: "Laura", year: 1944, type: .film)
+        waiting.catalogID = "MV-????"
+        vm.load([numbered, waiting])
+        await settle()
+        XCTAssertEqual(vm.items.map(\.catalogID), ["MV-0007", "MV-0008"])
+    }
+
+    /// A title added while the library could not be loaded is still there once
+    /// it has.
+    func test_load_keepsWhatWasAddedMeanwhile() async {
+        let vm = LibraryViewModel(store: FakeStore())
+        vm.add(.sample())
+        await settle()
+        vm.load([makeItem(title: "Gilda", year: 1946, type: .film)])
+        XCTAssertEqual(vm.items.map(\.title), ["Gilda", "Laura"])
     }
 }

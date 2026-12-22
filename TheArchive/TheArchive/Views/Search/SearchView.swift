@@ -1,152 +1,242 @@
 import SwiftUI
 
+/// Search, on the system's own search screen: the keyboard along the top, and
+/// what it finds underneath, refreshed as you type.
+///
+/// Results come in two rows, films and TV shows, each going on to the right for
+/// as long as there is more. One grid of both put thirteen seasons ahead of the
+/// film for "star wars".
 struct SearchView: View {
     @EnvironmentObject var searchVM: SearchViewModel
     @EnvironmentObject var libraryVM: LibraryViewModel
-    @EnvironmentObject var ck: CloudKitService
+    @EnvironmentObject var watchlistVM: WatchlistViewModel
 
-    @State private var pendingResult: iTunesResult? = nil
-    @State private var showDuplicateAlert = false
-    @State private var duplicateTitle = ""
+    private enum Target: Hashable {
+        case card(String)
+        case more(MediaType)
+        case tryAgain
+    }
 
-    /// Drives the search field's focused appearance, so it fills with gold
-    /// rather than the system white when the keyboard is up.
-    @FocusState private var searchFieldFocused: Bool
+    @FocusState private var focus: Target?
+
+    /// The card focus last left, so coming back from the keyboard, or from the
+    /// title's page, picks up there.
+    @State private var lastCard: String? = nil
+    @State private var openTitle: iTunesResult? = nil
+    @State private var field = FieldText()
+
+    /// What the system's field last said it holds.
+    ///
+    /// Not observed, so a letter does not redraw the field with its own text.
+    /// Doing that on tvOS drops letters typed on an iPhone's remote: the field
+    /// is handed back a text that is already one letter old.
+    private final class FieldText {
+        var value = ""
+    }
 
     var body: some View {
-        ZStack {
-            ArchiveTheme.background.ignoresSafeArea()
+        NavigationStack {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(ArchiveTheme.background.ignoresSafeArea())
+                .searchable(text: Binding(get: { field.value }, set: textChanged),
+                            prompt: "Films and TV shows")
+                .onSubmit(of: .search) { searchVM.searchNow() }
+        }
+        .fullScreenCover(item: $openTitle) { title in
+            TitleView(title: title, origin: .search(listID: searchVM.targetListID))
+        }
+    }
 
-            // Branding sits behind the content, centred in the space the
-            // results grid will eventually fill. It fades out once there are
-            // results so it never competes with the posters.
+    private func textChanged(_ text: String) {
+        field.value = text
+        searchVM.textChanged(to: text)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch searchVM.phase {
+        case .idle:
+            start
+        case .searching:
+            ProgressView()
+                .tint(ArchiveTheme.accent)
+                .accessibilityLabel("Searching")
+        case .results(let results):
+            rows(results)
+        case .noMatches(let query):
+            message("Nothing found for “\(query)”",
+                    "Check the spelling, or try just the first word.")
+        case .failed(.offline, _):
+            message("You’re offline",
+                    "Search needs the internet. It carries on when you’re connected again.", canTryAgain: true)
+        case .failed(.busy, _):
+            message("Too many searches at once",
+                    "The search service needs a short break. Try again in a minute.", canTryAgain: true)
+        case .failed(.unavailable, let query):
+            message("Couldn’t search for “\(query)”",
+                    "The search service didn’t answer.", canTryAgain: true)
+        }
+    }
+
+    // MARK: - Messages
+
+    private var start: some View {
+        let target = watchlistVM.watchlists.first { $0.id == searchVM.targetListID }
+        return VStack(spacing: 40) {
             ArchiveWordmark(titleSize: 92, taglineSize: 24, alignment: .center)
-                .opacity(searchVM.results.isEmpty ? 0.22 : 0)
-                .animation(.easeOut(duration: 0.3), value: searchVM.results.isEmpty)
-                .allowsHitTesting(false)
+                .opacity(0.3)
+            Text(target.map { "Find a title to add to \($0.name)." }
+                 ?? "Films and TV shows appear as you type.")
+                .font(ArchiveTheme.calloutFont())
+                .foregroundColor(ArchiveTheme.textMuted)
+        }
+    }
 
-            VStack(spacing: 0) {
-                // Search bar
-                // .plain strips the tvOS default, which paints an opaque white
-                // capsule over any background set on the field and ignores the
-                // app's palette entirely. The focused fill is a muted gold
-                // rather than the system white.
-                TextField("Search films and TV shows…", text: $searchVM.query)
-                    .textFieldStyle(.plain)
-                    .font(ArchiveTheme.bodyFont(size: 26))
-                    .foregroundColor(searchFieldFocused ? .black : ArchiveTheme.textPrimary)
-                    .tint(ArchiveTheme.accent)
-                    .focused($searchFieldFocused)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 20)
-                    .background(searchFieldFocused
-                                ? ArchiveTheme.accent.opacity(0.85)
-                                : ArchiveTheme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(ArchiveTheme.accent.opacity(0.7), lineWidth: 2)
-                    )
-                    .padding(.horizontal, 40)
-                    .padding(.top, 20)
-                    .onSubmit {
-                        Task { await searchVM.search() }
-                    }
+    private func message(_ title: String, _ detail: String, canTryAgain: Bool = false) -> some View {
+        VStack(spacing: 16) {
+            Text(title)
+                .font(ArchiveTheme.titleFont(size: 40))
+                .foregroundColor(ArchiveTheme.textPrimary)
+                .lineLimit(2)
+            Text(detail)
+                .font(ArchiveTheme.calloutFont())
+                .foregroundColor(ArchiveTheme.textMuted)
+            if canTryAgain {
+                Button { searchVM.searchNow() } label: {
+                    ArchiveButtonLabel(title: "Try Again", systemImage: "arrow.clockwise", isFilled: true)
+                }
+                .buttonStyle(.archiveLabel(isFilled: true))
+                .focused($focus, equals: .tryAgain)
+                .padding(.top, 12)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 1100)
+    }
 
-                // Error / empty state
-                if let error = searchVM.errorMessage {
-                    Text(error)
-                        .font(ArchiveTheme.calloutFont())
-                        .foregroundColor(ArchiveTheme.textMuted)
-                        .padding(40)
-                    Spacer()
-                } else if searchVM.isSearching {
-                    Spacer()
-                    ProgressView().tint(ArchiveTheme.accent)
-                    Spacer()
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
-                                  spacing: ArchiveGrid.rowSpacing) {
-                            ForEach(searchVM.results) { result in
-                                Button { confirmAdd(result) } label: {
-                                    searchCard(result)
-                                }
-                                .buttonStyle(ArchivePosterButtonStyle())
-                            }
-                        }
-                        .padding(40)
-                    }
+    // MARK: - Results
+
+    private func rows(_ results: SearchResults) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                ForEach(results.rows) { row in
+                    resultRow(row, isFirst: row.id == results.rows.first?.id, query: results.query)
                 }
             }
+            .padding(.top, 10)
+            .padding(.bottom, 60)
+            // Down from the keyboard lands on the best match, or on the card
+            // left last. Left to geometry, it landed on whichever card sat under
+            // the last key.
+            .focusSection()
+            .defaultFocus($focus, entryPoint(results), priority: .userInitiated)
         }
-        .alert("Add to Library", isPresented: Binding(get: { pendingResult != nil }, set: { if !$0 { pendingResult = nil } })) {
-            Button("Add") {
-                if let r = pendingResult { Task { await addItem(r) } }
-                pendingResult = nil
+        .scrollClipDisabled()
+        .onChange(of: focus) { _, target in
+            if case .card(let id) = target { lastCard = id }
+        }
+        .onChange(of: results) { old, new in
+            guard old.query != new.query else { return }
+            // Someone already among the results keeps their place if the title
+            // is still there. If it is not, focus would have nowhere to be.
+            guard case .card(let id) = focus, !new.contains(id) else {
+                if focus == nil { lastCard = nil }
+                return
             }
-            Button("Cancel", role: .cancel) { pendingResult = nil }
-        } message: {
-            Text("Add \"\(pendingResult?.title ?? "")\" to your library?")
-        }
-        .alert("Already in Library", isPresented: $showDuplicateAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("\"\(duplicateTitle)\" is already in your library.")
+            lastCard = nil
+            focus = entryPoint(new)
         }
     }
 
-    private func searchCard(_ result: iTunesResult) -> some View {
+    private func entryPoint(_ results: SearchResults) -> Target? {
+        if let lastCard, results.contains(lastCard) { return .card(lastCard) }
+        return results.rows.first?.titles.first.map { .card($0.id) }
+    }
+
+    private func resultRow(_ row: SearchRow, isFirst: Bool, query: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            PosterImage(artworkURL: result.artworkURL, title: result.title,
-                        size: CGSize(width: 220, height: 330))
-            // Square corners, matching the library's poster cards and the
-            // square focus ring drawn around both.
-            .overlay(Rectangle().stroke(ArchiveTheme.border, lineWidth: 1))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(result.title)
-                    .font(ArchiveTheme.bodyFont(size: 22))
-                    .foregroundColor(ArchiveTheme.textPrimary)
-                    .lineLimit(2)
-                Text(result.type == .film ? "\(result.yearText) · FILM" : "TV SHOW · \(result.yearText)")
-                    .font(ArchiveTheme.monoFont(size: 18))
+            HStack(spacing: 20) {
+                Text(row.type == .film ? "FILMS" : "TV SHOWS")
                     .foregroundColor(ArchiveTheme.textMuted)
-                    .lineLimit(1)
+                    .kerning(3)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                // The results stay while the next search runs, so the page says
+                // which text they are for.
+                if isFirst {
+                    if searchVM.isSearching {
+                        ProgressView()
+                            .tint(ArchiveTheme.accent)
+                            .scaleEffect(0.6)
+                            .frame(height: 20)
+                    }
+                    Text("“\(query)”")
+                        .foregroundColor(ArchiveTheme.textMuted)
+                        .lineLimit(1)
+                }
             }
-            .padding(.top, 8)
-            .frame(width: 220, alignment: .leading)
+            .font(ArchiveTheme.captionFont())
+
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 24) {
+                    ForEach(row.titles) { title in
+                        Button { openTitle = title } label: {
+                            PosterCardView(result: title, item: libraryVM.item(iTunesID: title.id))
+                        }
+                        .buttonStyle(ArchivePosterButtonStyle())
+                        .focused($focus, equals: .card(title.id))
+                        .onAppear {
+                            // Asked for while the last cards come into view, so
+                            // the next ones are there before focus is.
+                            if row.titles.suffix(6).contains(title) { searchVM.loadMore(row.type) }
+                        }
+                    }
+                    rowEnd(row)
+                }
+                .padding(.vertical, 22)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
         }
+        .focusSection()
     }
 
-    private func confirmAdd(_ result: iTunesResult) {
-        let existingIDs = Set(libraryVM.items.map(\.iTunesID))
-        if SearchViewModel.isDuplicate(iTunesID: result.id, existingIDs: existingIDs) {
-            duplicateTitle = result.title
-            showDuplicateAlert = true
-        } else {
-            pendingResult = result
+    /// After the last card: a spinner while more are on their way, or a way to
+    /// ask again.
+    @ViewBuilder
+    private func rowEnd(_ row: SearchRow) -> some View {
+        switch row.paging {
+        case .loading:
+            ProgressView()
+                .tint(ArchiveTheme.accent)
+                .frame(width: 220, height: 330)
+        case .failed:
+            Button { searchVM.loadMore(row.type) } label: {
+                VStack(spacing: 18) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 40))
+                        .foregroundColor(ArchiveTheme.accent)
+                    Text("Couldn’t load more.\nTry Again")
+                        .font(ArchiveTheme.captionFont())
+                        .foregroundColor(ArchiveTheme.textPrimary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(12)
+                .frame(width: 220, height: 330)
+                .background(ArchiveTheme.surface)
+                .overlay(Rectangle().stroke(ArchiveTheme.border, lineWidth: 1))
+            }
+            .buttonStyle(ArchivePosterButtonStyle())
+            .focused($focus, equals: .more(row.type))
+        case .idle:
+            EmptyView()
         }
     }
+}
 
-    private func addItem(_ result: iTunesResult) async {
-        let catalogID = await ck.nextCatalogID(type: result.type)
-        let item = LibraryItem(
-            id: UUID().uuidString,
-            catalogID: catalogID,
-            iTunesID: result.id,
-            title: result.title,
-            year: result.year,
-            type: result.type,
-            artworkURL: result.artworkURL,
-            // Apple's own genre seeds the tags, so a title arrives filterable
-            // rather than untagged. The detail sheet can change it.
-            genres: result.genre.map { [$0] } ?? [],
-            watched: false,
-            dateAdded: Date()
-        )
-        // Keep whatever the save returns: on success it carries the server
-        // record, so later edits are updates rather than rejected inserts.
-        let stored = (try? await ck.saveItem(item)) ?? item
-        await MainActor.run { libraryVM.items.append(stored) }
+extension SearchResults {
+    func contains(_ id: String) -> Bool {
+        rows.contains { $0.titles.contains { $0.id == id } }
     }
 }

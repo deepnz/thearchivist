@@ -4,11 +4,16 @@ import CloudKit
 
 @main
 struct TheArchiveApp: App {
-    @StateObject private var ck = CloudKitService()
-    @StateObject private var libraryVM = LibraryViewModel()
-    @StateObject private var searchVM = SearchViewModel()
-    @StateObject private var watchlistVM = WatchlistViewModel()
+    @StateObject private var libraryVM = LibraryViewModel(store: TheArchiveApp.store)
+    @StateObject private var searchVM = SearchViewModel(services: .live)
+    @StateObject private var watchlistVM = WatchlistViewModel(store: TheArchiveApp.store)
     @State private var selectedTab = TabTag.library
+
+    #if DEBUG && targetEnvironment(simulator)
+    private static let store = SimulatorStore()
+    #else
+    private static let store = CloudKitService()
+    #endif
 
     /// Tags are bound to the view, not the position, so -uiPreviewTab keeps
     /// working. 1 was Watchlists, which is now part of the Library page.
@@ -27,7 +32,7 @@ struct TheArchiveApp: App {
             // Library leads and is where the app opens. A fresh install lands
             // on an empty library, whose button goes straight to Search.
             TabView(selection: $selectedTab) {
-                LibraryView(openSearch: { selectedTab = TabTag.search })
+                LibraryView(openSearch: openSearch(for:), reload: { Task { await loadData() } })
                     .tabItem { Label("Library", systemImage: "film") }
                     .tag(TabTag.library)
                 SearchView()
@@ -53,9 +58,15 @@ struct TheArchiveApp: App {
                 }
                 #endif
             }
+            .onChange(of: selectedTab) { _, tab in
+                // Back in the Library, the errand that led to Search is over.
+                if tab == TabTag.library { searchVM.targetListID = nil }
+            }
+            .onChange(of: libraryVM.isOffline) { _, isOffline in
+                if !isOffline { connectionRestored() }
+            }
             .preferredColorScheme(.dark)
             .overlay(GrainOverlay().ignoresSafeArea())
-            .environmentObject(ck)
             .environmentObject(libraryVM)
             .environmentObject(searchVM)
             .environmentObject(watchlistVM)
@@ -84,6 +95,20 @@ struct TheArchiveApp: App {
         }
     }
 
+    /// Goes to Search, to find something for a watchlist or for the library.
+    private func openSearch(for list: Watchlist?) {
+        searchVM.targetListID = list?.id
+        selectedTab = TabTag.search
+    }
+
+    /// Carries on with what the lost connection interrupted.
+    private func connectionRestored() {
+        libraryVM.retryUnsaved()
+        watchlistVM.retryUnsaved()
+        searchVM.connectionRestored()
+        if libraryVM.loadError != nil { Task { await loadData() } }
+    }
+
     private func loadData() async {
         libraryVM.isLoading = true
         defer { libraryVM.isLoading = false }
@@ -91,19 +116,17 @@ struct TheArchiveApp: App {
         #if DEBUG && targetEnvironment(simulator)
         // Simulator has no iCloud — load from local JSON cache instead of CloudKit.
         let (items, lists) = SimDevStore.load()
-        libraryVM.items = items
-        watchlistVM.watchlists = lists
+        libraryVM.load(items)
+        watchlistVM.load(lists)
         return
         #else
         do {
-            let fetchedItems = try await ck.fetchAllItems()
-            let fetchedLists = try await ck.fetchAllWatchlists()
-            libraryVM.items = fetchedItems
-            watchlistVM.watchlists = fetchedLists
+            let fetchedItems = try await TheArchiveApp.store.fetchAllItems()
+            let fetchedLists = try await TheArchiveApp.store.fetchAllWatchlists()
+            libraryVM.load(fetchedItems)
+            watchlistVM.load(fetchedLists)
             libraryVM.loadError = nil
-
-            let liveIDs = Set(fetchedItems.map(\.iTunesID))
-            await watchlistVM.pruneStale(liveITunesIDs: liveIDs, using: ck)
+            watchlistVM.pruneStale(liveITunesIDs: Set(libraryVM.items.map(\.iTunesID)))
         } catch {
             // Fetch failed — preserve existing local state rather than wiping it.
             print("loadData failed: \(error.localizedDescription)")
@@ -117,9 +140,7 @@ struct TheArchiveApp: App {
             let isMissingRecordType = ckError.domain == CKErrorDomain
                 && ckError.code == CKError.Code.unknownItem.rawValue
 
-            libraryVM.loadError = isMissingRecordType
-                ? nil
-                : "Could not load your library. \(ckError.localizedDescription)"
+            libraryVM.loadError = isMissingRecordType ? nil : ckError.localizedDescription
         }
         #endif
     }

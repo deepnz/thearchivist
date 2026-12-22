@@ -11,27 +11,24 @@ struct LibrarySidebar: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
 
+    let focus: FocusState<LibraryFocus?>.Binding
     let actions: WatchlistActions
 
-    private enum Row: Hashable {
-        case library(TypeFilter)
-        case list(String)
-        case newList
-    }
-
-    @FocusState private var focusedRow: Row?
     @State private var hasOpened = false
 
     /// The row for what the grid is showing.
-    private var selectedRow: Row {
-        watchlistVM.selectedList.map { Row.list($0.id) } ?? .library(libraryVM.typeFilter)
+    private var selectedRow: LibraryFocus {
+        watchlistVM.selectedList.map { .list($0.id) } ?? .section(libraryVM.typeFilter)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(TypeFilter.allCases, id: \.self) { type in
-                    row(type.title, .library(type))
+                    row(type.title, .section(type)) {
+                        watchlistVM.selectedListID = nil
+                        libraryVM.typeFilter = type
+                    }
                 }
             }
             .padding(.top, 16)
@@ -47,7 +44,7 @@ struct LibrarySidebar: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(watchlistVM.watchlists) { list in
-                        row(list.name, .list(list.id))
+                        row(list.name, .list(list.id)) { watchlistVM.selectedListID = list.id }
                             .contextMenu {
                                 // Add Titles leads: it is the action people
                                 // actually want on a list, and tvOS highlights
@@ -63,7 +60,7 @@ struct LibrarySidebar: View {
 
                     if watchlistVM.watchlists.isEmpty {
                         Text("Create a list to organize your library.")
-                            .font(ArchiveTheme.monoFont(size: 20))
+                            .font(ArchiveTheme.captionFont())
                             .foregroundColor(ArchiveTheme.textMuted)
                             .padding(.horizontal, 32)
                             .padding(.bottom, 12)
@@ -82,36 +79,21 @@ struct LibrarySidebar: View {
         .onAppear {
             guard !hasOpened else { return }
             hasOpened = true
-            DispatchQueue.main.async { focusedRow = selectedRow }
-        }
-        .onChange(of: focusedRow) { _, row in
-            if let row { select(row) }
+            DispatchQueue.main.async { focus.wrappedValue = selectedRow }
         }
         // Selection follows focus, so focus coming back from the posters must
         // land on the selected row. Without this, moving left from a poster
         // landed on whichever row sat level with it, which switched the grid
         // to a different list mid-browse.
         .focusSection()
-        .defaultFocus($focusedRow, selectedRow, priority: .userInitiated)
+        .defaultFocus(focus, selectedRow, priority: .userInitiated)
     }
 
-    private func select(_ row: Row) {
-        switch row {
-        case .library(let type):
-            watchlistVM.selectedListID = nil
-            libraryVM.typeFilter = type
-        case .list(let id):
-            watchlistVM.selectedListID = id
-        case .newList:
-            break
-        }
-    }
-
-    private func row(_ title: String, _ row: Row) -> some View {
+    private func row(_ title: String, _ row: LibraryFocus, select: @escaping () -> Void) -> some View {
         // A plain Button rather than List selection: outside a split view,
         // List's selection binding does not drive the grid on tvOS.
         let isSelected = row == selectedRow
-        return Button { select(row) } label: {
+        return Button(action: select) {
             // Fill and border share one shape and one set of insets, so the
             // selection highlight and the focus ring sit exactly on top of
             // each other. Padding between them left a visible gap.
@@ -137,14 +119,14 @@ struct LibrarySidebar: View {
         // fill and the border.
         .padding(.horizontal, 14)
         .padding(.vertical, 3)
-        .focused($focusedRow, equals: row)
+        .focused(focus, equals: row)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var newListButton: some View {
         Button(action: actions.newList) {
             Label("New List", systemImage: "plus")
-                .font(ArchiveTheme.monoFont(size: 22))
+                .font(ArchiveTheme.monoFont(size: 24))
                 .foregroundColor(ArchiveTheme.accent)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18)
@@ -153,6 +135,6 @@ struct LibrarySidebar: View {
         .buttonStyle(ArchiveRowFocusStyle())
         .padding(.horizontal, 14)
         .padding(.vertical, 3)
-        .focused($focusedRow, equals: .newList)
+        .focused(focus, equals: .newList)
     }
 }

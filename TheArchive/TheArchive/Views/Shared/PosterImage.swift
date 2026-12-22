@@ -25,9 +25,9 @@ struct PosterImage: View {
     }
 
     var body: some View {
-        let maxPixelSize = PosterImagePipeline.maxPixelSize(for: size, scale: displayScale)
+        let frame = PixelSize(filling: size, scale: displayScale)
         ZStack {
-            if let image = currentImage(maxPixelSize: maxPixelSize) {
+            if let image = currentImage(frame) {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
@@ -37,26 +37,26 @@ struct PosterImage: View {
         }
         .frame(width: size.width, height: size.height)
         .clipped()
-        .task(id: cacheKey(maxPixelSize: maxPixelSize)) {
-            await load(maxPixelSize: maxPixelSize)
+        .task(id: cacheKey(frame)) {
+            await load(frame)
         }
     }
 
-    private func cacheKey(maxPixelSize: Int) -> String? {
-        url.map { PosterImagePipeline.cacheKey(for: $0, maxPixelSize: maxPixelSize) }
+    private func cacheKey(_ frame: PixelSize) -> String? {
+        url.map { PosterImagePipeline.cacheKey(for: $0, frame: frame) }
     }
 
     /// The image to draw now: the one this view loaded, or failing that one
     /// already in the shared memory cache.
-    private func currentImage(maxPixelSize: Int) -> UIImage? {
+    private func currentImage(_ frame: PixelSize) -> UIImage? {
         guard let url else { return nil }
-        if let loaded, loaded.key == cacheKey(maxPixelSize: maxPixelSize) { return loaded.image }
-        return PosterImagePipeline.shared.cachedImage(for: url, maxPixelSize: maxPixelSize)
+        if let loaded, loaded.key == cacheKey(frame) { return loaded.image }
+        return PosterImagePipeline.shared.cachedImage(for: url, frame: frame)
     }
 
-    private func load(maxPixelSize: Int) async {
-        guard let url, let key = cacheKey(maxPixelSize: maxPixelSize), loaded?.key != key else { return }
-        if let image = await PosterImagePipeline.shared.image(for: url, maxPixelSize: maxPixelSize) {
+    private func load(_ frame: PixelSize) async {
+        guard let url, let key = cacheKey(frame), loaded?.key != key else { return }
+        if let image = await PosterImagePipeline.shared.image(for: url, frame: frame) {
             loaded = (key, image)
         }
     }

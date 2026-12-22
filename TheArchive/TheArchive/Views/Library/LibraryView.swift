@@ -1,5 +1,16 @@
 import SwiftUI
 
+/// What can have focus on the Library page. One value for the whole page, so
+/// that it can put focus back after a page over it has closed.
+enum LibraryFocus: Hashable {
+    /// A row of the sidebar.
+    case section(TypeFilter), list(String), newList
+    case poster(String)
+    case addTitles, rename, delete, sort
+    /// The button in a section that has nothing to show.
+    case emptyAction
+}
+
 /// The landing page, holding the library and the watchlists together.
 ///
 /// The sidebar picks the section: every title, films, TV shows, or a watchlist.
@@ -8,21 +19,40 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
-    @EnvironmentObject var ck: CloudKitService
 
-    /// Switches to the Search tab, for the button on an empty library.
-    let openSearch: () -> Void
+    /// Switches to the Search tab, to find something for the given list, or
+    /// for the library when there is none.
+    let openSearch: (Watchlist?) -> Void
+    /// Loads the library again after it failed to load.
+    let reload: () -> Void
 
-    @State private var showNewList = false
-    @State private var newListName = ""
-    @State private var listToRename: Watchlist? = nil
-    @State private var renameText = ""
-    @State private var listToDelete: Watchlist? = nil
+    @FocusState private var focus: LibraryFocus?
+
+    /// The poster focus last left, so coming back from the sidebar or the tab
+    /// bar picks up there.
+    @State private var lastPoster: String? = nil
+
+    /// Whether another screen covers this one: a title, the picker, or the
+    /// keyboard. Focus can pass over the sidebar while one closes, which must
+    /// not change the section.
+    @State private var isCovered = false
+
+    @State private var openTitle: LibraryItem? = nil
     @State private var showAddTitles = false
+    @State private var prompt: TextPrompt? = nil
+    @State private var listToDelete: Watchlist? = nil
 
     /// Fits an 18-character list name at 28pt Courier Prime and leaves the
     /// grid five columns.
     private let sidebarWidth: CGFloat = 380
+
+    /// What decides which titles the grid holds, and their order.
+    private struct Showing: Equatable {
+        let listID: String?
+        let type: TypeFilter
+        let genre: String?
+        let order: SortOrder
+    }
 
     var body: some View {
         let list = watchlistVM.selectedList
@@ -30,65 +60,82 @@ struct LibraryView: View {
         // and the grid.
         let page = libraryVM.page(for: list, genre: list == nil ? libraryVM.selectedGenre
                                                                 : watchlistVM.selectedGenre)
-        let actions = WatchlistActions(newList: { showNewList = true },
-                                       addTitles: { showAddTitles = true },
-                                       rename: beginRename,
+        let actions = WatchlistActions(newList: askForListName,
+                                       addTitles: addTitles,
+                                       rename: askForNewName,
                                        delete: { listToDelete = $0 })
 
-        NavigationStack {
-            ZStack(alignment: .top) {
-                ArchiveTheme.background.ignoresSafeArea()
+        ZStack(alignment: .top) {
+            ArchiveTheme.background.ignoresSafeArea()
 
-                // An explicit HStack rather than NavigationSplitView. The split
-                // view laid the grid out against the full screen width instead
-                // of the detail column, so the first poster column rendered
-                // underneath the sidebar. Fixed widths make the geometry
-                // unambiguous.
-                HStack(spacing: 0) {
-                    LibrarySidebar(actions: actions)
-                        .frame(width: sidebarWidth)
-                        .background(ArchiveTheme.surface)
+            // An explicit HStack rather than NavigationSplitView. The split
+            // view laid the grid out against the full screen width instead
+            // of the detail column, so the first poster column rendered
+            // underneath the sidebar. Fixed widths make the geometry
+            // unambiguous.
+            HStack(spacing: 0) {
+                LibrarySidebar(focus: $focus, actions: actions)
+                    .frame(width: sidebarWidth)
+                    .background(ArchiveTheme.surface)
 
-                    Rectangle()
-                        .fill(ArchiveTheme.border)
-                        .frame(width: 1)
-                        .ignoresSafeArea(edges: .vertical)
+                Rectangle()
+                    .fill(ArchiveTheme.border)
+                    .frame(width: 1)
+                    .ignoresSafeArea(edges: .vertical)
 
-                    LibrarySectionView(title: list?.name ?? libraryVM.typeFilter.title,
-                                       list: list,
-                                       page: page,
-                                       genre: Binding(get: { page.genre }, set: setGenre),
-                                       actions: actions,
-                                       openSearch: openSearch)
+                LibrarySectionView(title: list?.name ?? libraryVM.typeFilter.title,
+                                   list: list,
+                                   page: page,
+                                   genre: Binding(get: { page.genre }, set: setGenre),
+                                   focus: $focus,
+                                   entryPoint: entryPoint(page.titles),
+                                   actions: actions,
+                                   openTitle: open,
+                                   openSearch: { openSearch(list) },
+                                   reload: reload)
+            }
+
+            // Last, so it draws over the sidebar, whose background runs up
+            // behind the tab bar.
+            header(for: page.titles)
+        }
+        .onChange(of: focus) { _, target in focusMoved(to: target) }
+        .onChange(of: page.titles.map(\.id)) { old, new in titlesChanged(from: old, to: new) }
+        .onChange(of: Showing(listID: list?.id, type: libraryVM.typeFilter, genre: page.genre,
+                              order: libraryVM.sortOrder)) { _, _ in lastPoster = nil }
+        .fullScreenCover(item: $openTitle, onDismiss: uncovered) { item in
+            TitleView(title: iTunesResult(item), origin: .library)
+        }
+        .fullScreenCover(isPresented: $showAddTitles, onDismiss: uncovered) {
+            if let list = watchlistVM.selectedList {
+                AddTitlesView(list: list) {
+                    showAddTitles = false
+                    openSearch(list)
                 }
-
-                // Last, so it draws over the sidebar, whose background runs up
-                // behind the tab bar.
-                header(for: page.titles)
-            }
-            .navigationDestination(for: LibraryItem.self) { item in
-                DetailSheetView(item: item)
             }
         }
-        .fullScreenCover(isPresented: $showAddTitles) {
-            AddTitlesView()
-        }
-        .alert("New List", isPresented: $showNewList) {
-            TextField("List name", text: $newListName)
-            Button("Create") { createList() }
-            Button("Cancel", role: .cancel) { newListName = "" }
-        }
-        .alert("Rename List", isPresented: Binding(get: { listToRename != nil }, set: { if !$0 { listToRename = nil } })) {
-            TextField("New name", text: $renameText)
-            Button("Rename") { renameList() }
-            Button("Cancel", role: .cancel) { listToRename = nil }
-        }
+        .textPrompt($prompt)
         .alert("Delete List", isPresented: Binding(get: { listToDelete != nil }, set: { if !$0 { listToDelete = nil } })) {
-            Button("Delete", role: .destructive) { deleteList() }
-            Button("Cancel", role: .cancel) { listToDelete = nil }
+            Button("Delete", role: .destructive) {
+                if let list = listToDelete { delete(list) }
+            }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Delete \"\(listToDelete?.name ?? "")\"? This cannot be undone.")
+            Text("Delete “\(listToDelete?.name ?? "")”? Its titles stay in your library.")
         }
+        .alert("Couldn’t Reach iCloud", isPresented: hasRemovalFailure) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("“\(libraryVM.removalFailure?.title ?? watchlistVM.removalFailure?.name ?? "")” is back where it was. Try again in a moment.")
+        }
+    }
+
+    private var hasRemovalFailure: Binding<Bool> {
+        Binding(get: { libraryVM.removalFailure != nil || watchlistVM.removalFailure != nil }, set: { isShown in
+            guard !isShown else { return }
+            libraryVM.removalFailure = nil
+            watchlistVM.removalFailure = nil
+        })
     }
 
     private func setGenre(_ genre: String?) {
@@ -96,6 +143,61 @@ struct LibraryView: View {
             libraryVM.selectedGenre = genre
         } else {
             watchlistVM.selectedGenre = genre
+        }
+    }
+
+    // MARK: - Focus
+
+    /// Where focus enters the grid: the poster it last left, or the first.
+    private func entryPoint(_ titles: [LibraryItem]) -> LibraryFocus {
+        guard let first = titles.first else { return .emptyAction }
+        guard let lastPoster, titles.contains(where: { $0.id == lastPoster }) else { return .poster(first.id) }
+        return .poster(lastPoster)
+    }
+
+    private func focusMoved(to target: LibraryFocus?) {
+        switch target {
+        case .poster(let id):
+            lastPoster = id
+        // Selection follows focus, so moving through the sidebar changes the
+        // grid beside it with no separate click.
+        case .section(let type) where !isCovered:
+            watchlistVM.selectedListID = nil
+            libraryVM.typeFilter = type
+        case .list(let id) where !isCovered:
+            watchlistVM.selectedListID = id
+        default:
+            break
+        }
+    }
+
+    /// When the title focus was on goes, the one after it takes its place.
+    private func titlesChanged(from old: [String], to new: [String]) {
+        guard let gone = lastPoster, !new.contains(gone), let i = old.firstIndex(of: gone) else { return }
+        lastPoster = new.isEmpty ? nil : new[min(i, new.count - 1)]
+    }
+
+    /// Runs when the screen over this page has closed.
+    private func uncovered() {
+        returnFocus()
+        // Selection follows focus again once focus has settled.
+        DispatchQueue.main.async { isCovered = false }
+    }
+
+    /// Puts focus back in the grid if what it was on has gone. tvOS returns to
+    /// a control that is still there by itself. When it is not, tvOS picks one,
+    /// which can be All Titles, or nothing at all.
+    private func returnFocus() {
+        let list = watchlistVM.selectedList
+        let page = libraryVM.page(for: list, genre: list == nil ? libraryVM.selectedGenre
+                                                                : watchlistVM.selectedGenre)
+        switch focus {
+        case .poster(let id) where page.titles.contains(where: { $0.id == id }): break
+        case .list(let id) where id == list?.id: break
+        case .section(let type) where list == nil && type == libraryVM.typeFilter: break
+        case .emptyAction where page.titles.isEmpty: break
+        case .addTitles, .rename, .delete, .sort, .newList: break
+        default: focus = entryPoint(page.titles)
         }
     }
 
@@ -150,40 +252,43 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: - Watchlist actions
+    // MARK: - Actions
 
-    private func createList() {
-        if let list = watchlistVM.createList(named: newListName) { save(list) }
-        newListName = ""
+    private func open(_ item: LibraryItem) {
+        isCovered = true
+        openTitle = item
     }
 
-    private func beginRename(_ list: Watchlist) {
-        renameText = list.name
-        listToRename = list
+    private func addTitles() {
+        isCovered = true
+        showAddTitles = true
     }
 
-    private func renameList() {
-        if let list = listToRename,
-           let renamed = watchlistVM.rename(list, to: renameText) {
-            save(renamed)
+    private func askForListName() {
+        prompt = TextPrompt(placeholder: "Name for the new list") { name in
+            guard let list = watchlistVM.createList(named: name) else { return }
+            watchlistVM.selectedListID = list.id
+            // On to Add Titles, once the page shows the new list: an empty list
+            // is not much use to anyone.
+            DispatchQueue.main.async { focus = .emptyAction }
         }
-        listToRename = nil
     }
 
-    private func deleteList() {
-        guard let list = listToDelete else { return }
+    private func askForNewName(_ list: Watchlist) {
+        prompt = TextPrompt(placeholder: "Name for the list", text: list.name) {
+            watchlistVM.rename(list, to: $0)
+        }
+    }
+
+    private func delete(_ list: Watchlist) {
         watchlistVM.remove(list)
-        Task { try? await ck.deleteWatchlist(list) }
-        listToDelete = nil
-    }
-
-    private func save(_ list: Watchlist) {
-        Task { await watchlistVM.save(list, using: ck) }
+        // Its buttons have gone, and the grid now shows the library.
+        DispatchQueue.main.async { focus = .section(libraryVM.typeFilter) }
     }
 }
 
 /// What the sidebar and the buttons above the grid can do with watchlists.
-/// The page owns the sheet and the alerts these open.
+/// The page owns the screens and the alerts these open.
 struct WatchlistActions {
     let newList: () -> Void
     let addTitles: () -> Void

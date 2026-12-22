@@ -6,6 +6,9 @@ enum ArchiveTheme {
     static let surface       = Color(hex: "#110e0b")
     static let accent        = Color(hex: "#c8973a") // gold
     static let accent2       = Color(hex: "#8b2635") // crimson
+    // Crimson for words. `accent2` is 2.3:1 against the background, fine for a
+    // stripe and hard to read as "Delete". The same hue at 5.2:1.
+    static let accent2Text   = Color(hex: "#cf5f6b")
     static let textPrimary   = Color(hex: "#e8dcc8")
     // Secondary text. Was #6b5d4a, which is 3.1:1 against the background:
     // under the 4.5:1 minimum for text, and unreadable at small sizes from a

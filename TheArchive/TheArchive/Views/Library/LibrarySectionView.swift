@@ -4,32 +4,22 @@ import SwiftUI
 /// its posters.
 struct LibrarySectionView: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
+    @EnvironmentObject var watchlistVM: WatchlistViewModel
 
     let title: String
     /// The watchlist showing, or nil for a section of the library.
     let list: Watchlist?
     let page: LibraryPage
     @Binding var genre: String?
+
+    let focus: FocusState<LibraryFocus?>.Binding
+    /// Where focus enters: the poster it last left, or the first.
+    let entryPoint: LibraryFocus
+
     let actions: WatchlistActions
+    let openTitle: (LibraryItem) -> Void
     let openSearch: () -> Void
-
-    private enum Target: Hashable {
-        case poster(String)
-        case emptyAction
-        case addTitles
-    }
-
-    @FocusState private var focus: Target?
-
-    /// The poster focus last left, so coming back from the sidebar or the tab
-    /// bar picks up there.
-    @State private var lastPoster: String? = nil
-
-    /// Where focus enters: that poster, or the first.
-    private var entryPoint: Target {
-        guard let first = page.titles.first else { return .emptyAction }
-        return .poster(lastPoster ?? first.id)
-    }
+    let reload: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,7 +29,7 @@ struct LibrarySectionView: View {
             // Moving up into a list's buttons lands on Add Titles. Left to
             // geometry it landed on Delete.
             titleRow
-                .defaultFocus($focus, .addTitles, priority: .userInitiated)
+                .defaultFocus(focus, list == nil ? .sort : .addTitles, priority: .userInitiated)
                 .focusSection()
 
             // Genre pills, their own focus section so moving down from the
@@ -50,9 +40,8 @@ struct LibrarySectionView: View {
                     .focusSection()
             }
 
-            // Offline banner
-            if libraryVM.isOffline {
-                offlineBanner
+            if let notice {
+                banner(notice)
             }
 
             // Grid
@@ -71,35 +60,52 @@ struct LibrarySectionView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: focus) { _, target in
-            if case .poster(let id) = target { lastPoster = id }
-        }
-        .onChange(of: page.titles.map(\.id)) { _, _ in lastPoster = nil }
         // Coming down from the tab bar or across from the sidebar lands on the
         // posters. Left to geometry, it landed on whichever button or genre
         // sat level with where focus came from.
         .focusSection()
-        .defaultFocus($focus, entryPoint, priority: .userInitiated)
+        .defaultFocus(focus, entryPoint, priority: .userInitiated)
     }
 
     private var grid: some View {
-        ScrollView {
-            LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
-                      spacing: ArchiveGrid.rowSpacing) {
-                ForEach(page.titles) { item in
-                    NavigationLink(value: item) {
-                        PosterCardView(item: item)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
+                          spacing: ArchiveGrid.rowSpacing) {
+                    ForEach(page.titles) { item in
+                        Button { openTitle(item) } label: {
+                            PosterCardView(item: item)
+                        }
+                        .buttonStyle(ArchivePosterButtonStyle())
+                        .focused(focus, equals: .poster(item.id))
                     }
-                    .buttonStyle(ArchivePosterButtonStyle())
-                    .focused($focus, equals: .poster(item.id))
                 }
+                .padding(.horizontal, 40)
+                .padding(.vertical, 30)
             }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 30)
+            // Back first returns to the top of a long grid, then leaves it for
+            // the tab bar. From the last of a few hundred titles, the tab bar
+            // was otherwise one press per row away.
+            .onExitCommand(perform: isBelowFirstRows ? { returnToTop(proxy) } : nil)
         }
         // A section opens at its first title, not at the scroll position the
         // previous one was left in.
         .id(list?.id ?? title)
+    }
+
+    /// Whether focus is on a poster that is off the screen when the grid is at
+    /// its top, which shows two rows of five.
+    private var isBelowFirstRows: Bool {
+        guard case .poster(let id) = focus.wrappedValue else { return false }
+        return !page.titles.prefix(10).contains { $0.id == id }
+    }
+
+    private func returnToTop(_ proxy: ScrollViewProxy) {
+        guard let first = page.titles.first else { return }
+        proxy.scrollTo(first.id, anchor: .bottom)
+        // Focus can only move to a card that exists, and a lazy grid makes the
+        // first one once it is back in view.
+        DispatchQueue.main.async { focus.wrappedValue = .poster(first.id) }
     }
 
     // MARK: - Title row
@@ -117,17 +123,20 @@ struct LibrarySectionView: View {
             HStack(spacing: 14) {
                 if let list {
                     listAction("Add Titles", icon: "plus", action: actions.addTitles)
-                        .focused($focus, equals: .addTitles)
+                        .focused(focus, equals: .addTitles)
                     listAction("Rename", icon: "pencil") { actions.rename(list) }
+                        .focused(focus, equals: .rename)
                         .accessibilityLabel("Rename \(list.name)")
                     // Deleting keeps its confirmation, and uses the crimson
                     // accent so it reads as destructive without shouting.
-                    listAction("Delete", icon: "trash", tint: ArchiveTheme.accent2) {
+                    listAction("Delete", icon: "trash", tint: ArchiveTheme.accent2Text) {
                         actions.delete(list)
                     }
+                    .focused(focus, equals: .delete)
                     .accessibilityLabel("Delete \(list.name)")
                 }
                 sortMenu
+                    .focused(focus, equals: .sort)
             }
             .fixedSize()
         }
@@ -198,10 +207,21 @@ struct LibrarySectionView: View {
 
     // MARK: - Messages
 
-    private var offlineBanner: some View {
-        HStack {
-            Image(systemName: "wifi.slash")
-            Text("Offline — changes will sync when connected")
+    /// What to know about saving, if anything is in its way.
+    private var notice: (text: String, icon: String)? {
+        if libraryVM.isOffline {
+            return ("Offline. Changes are saved once you’re connected again.", "wifi.slash")
+        }
+        if !libraryVM.unsavedIDs.isEmpty || !watchlistVM.unsavedIDs.isEmpty {
+            return ("Some changes are not saved to iCloud yet.", "icloud.slash")
+        }
+        return nil
+    }
+
+    private func banner(_ notice: (text: String, icon: String)) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: notice.icon)
+            Text(notice.text)
                 .font(ArchiveTheme.captionFont())
         }
         .foregroundColor(ArchiveTheme.textMuted)
@@ -209,6 +229,7 @@ struct LibrarySectionView: View {
         .padding(.vertical, 8)
         .background(ArchiveTheme.surface)
         .overlay(Rectangle().frame(height: 1).foregroundColor(ArchiveTheme.border), alignment: .bottom)
+        .accessibilityElement(children: .combine)
     }
 
     // A failed load must not render as an empty library: that tells people
@@ -217,21 +238,13 @@ struct LibrarySectionView: View {
         VStack(spacing: 16) {
             Spacer()
             if let loadError = libraryVM.loadError {
-                Text("Couldn't load your library")
-                    .font(ArchiveTheme.titleFont(size: 40))
-                    .foregroundColor(ArchiveTheme.accent2)
-                Text(loadError)
+                emptyMessage("Couldn’t load your library", loadError)
+                Text("Your titles are safe. This is only a loading problem.")
                     .font(ArchiveTheme.calloutFont())
                     .foregroundColor(ArchiveTheme.textMuted)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 900)
-                Text("YOUR TITLES ARE SAFE — THIS IS A LOADING PROBLEM")
-                    .font(ArchiveTheme.captionFont())
-                    .foregroundColor(ArchiveTheme.textMuted)
-                    .kerning(2)
-                    .padding(.top, 4)
+                emptyButton("Try Again", icon: "arrow.clockwise", action: reload)
             } else if list != nil {
-                emptyMessage("No titles in this list yet", "Pick some from your library.")
+                emptyMessage("Nothing on this list yet", "Pick some titles from your library.")
                 emptyButton("Add Titles", icon: "plus", action: actions.addTitles)
             } else {
                 // Library is the landing page, so a new library needs a way
@@ -254,20 +267,21 @@ struct LibrarySectionView: View {
     private func emptyMessage(_ title: String, _ detail: String) -> some View {
         Text(title)
             .font(ArchiveTheme.titleFont(size: 40))
-            .foregroundColor(ArchiveTheme.textMuted)
+            .foregroundColor(ArchiveTheme.textPrimary)
         Text(detail)
             .font(ArchiveTheme.calloutFont())
             .foregroundColor(ArchiveTheme.textMuted)
-            .kerning(2)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 900)
     }
 
     private func emptyButton(_ title: String, icon: String,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            ArchiveFilledLabel(title: title, systemImage: icon)
+            ArchiveButtonLabel(title: title, systemImage: icon, isFilled: true)
         }
-        .buttonStyle(ArchiveFocusButtonStyle(ring: ArchiveTheme.textPrimary, cornerRadius: 6))
-        .focused($focus, equals: .emptyAction)
+        .buttonStyle(.archiveLabel(isFilled: true))
+        .focused(focus, equals: .emptyAction)
         .padding(.top, 12)
     }
 }

@@ -19,8 +19,35 @@ enum CheapChartsService {
 
     private static let base = "https://buster.cheapcharts.de/v1/gptapi/Search.php"
 
-    /// The documented cap is 20; asking for more is silently clamped.
-    private static let resultLimit = 20
+    /// The documented cap is 20; asking for more is silently clamped. It
+    /// counts each kind by itself: "all" returns up to 20 films and 20 seasons.
+    static let pageSize = 20
+
+    /// What to look for. Values match the service's `itemType`.
+    nonisolated enum ItemType: String {
+        case all, movies, seasons
+
+        init(_ type: MediaType) {
+            self = type == .film ? .movies : .seasons
+        }
+    }
+
+    nonisolated enum Failure: Error, Equatable {
+        /// The search went through and the service could not run it. It answers
+        /// HTTP 200 with an error inside, for "the office" about one time in
+        /// three, and the same search usually works a second later. Read as an
+        /// empty result, that told people the show does not exist.
+        case searchFailed
+        /// More than 30 requests in a minute.
+        case tooManyRequests
+    }
+
+    /// One page of hits.
+    nonisolated struct Page: Equatable {
+        let candidates: [Candidate]
+        /// The kinds with another page after this one.
+        let more: Set<MediaType>
+    }
 
     /// A search hit, carrying only what is needed to look the title up.
     ///
@@ -36,7 +63,8 @@ enum CheapChartsService {
 
     static func searchURL(
         query: String,
-        itemType: String = "all",
+        itemType: ItemType = .all,
+        offset: Int = 0,
         country: String = Storefront.current
     ) -> URL? {
         var components = URLComponents(string: base)
@@ -44,28 +72,44 @@ enum CheapChartsService {
             URLQueryItem(name: "action", value: "search"),
             URLQueryItem(name: "store", value: "itunes"),
             URLQueryItem(name: "country", value: country),
-            // "all" spans movies and seasons. The narrower "movies"/"seasons"
-            // values work too, but a single call covering both keeps one
-            // request per search.
-            URLQueryItem(name: "itemType", value: itemType),
+            // "all" spans movies and seasons, so a new search is one request.
+            // The narrower values return the same titles in the same order,
+            // and fetch the later pages of one kind.
+            URLQueryItem(name: "itemType", value: itemType.rawValue),
             URLQueryItem(name: "query", value: query),
-            URLQueryItem(name: "limit", value: String(resultLimit)),
+            URLQueryItem(name: "limit", value: String(pageSize)),
+            URLQueryItem(name: "offset", value: String(offset)),
         ]
         return components?.url
     }
 
-    static func search(query: String) async throws -> [Candidate] {
-        guard let url = searchURL(query: query) else { throw URLError(.badURL) }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        return try parse(data)
+    static func search(query: String, itemType: ItemType = .all, offset: Int = 0) async throws -> Page {
+        guard let url = searchURL(query: query, itemType: itemType, offset: offset) else {
+            throw URLError(.badURL)
+        }
+        let (data, response) = try await URLSession.shared.data(from: url)
+        if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
+            throw status == 429 ? Failure.tooManyRequests : Failure.searchFailed
+        }
+        return try page(from: data)
     }
 
     /// Decodes a search response into candidates, discarding anything that is
     /// not a film or TV season with a usable store ID.
     static func parse(_ data: Data) throws -> [Candidate] {
+        try page(from: data).candidates
+    }
+
+    static func page(from data: Data) throws -> Page {
         let response = try JSONDecoder().decode(CheapChartsSearchResponse.self, from: data)
-        guard response.status == "success" else { return [] }
-        return response.items.compactMap(Candidate.init(item:))
+        guard response.status == "success" else { throw Failure.searchFailed }
+
+        // Counted before anything is discarded: a full page has more behind it
+        // even when some of its entries could not be used.
+        let counts = Dictionary(grouping: response.items.compactMap { MediaType(cheapChartsMediaType: $0.mediaType) },
+                                by: { $0 }).mapValues(\.count)
+        return Page(candidates: response.items.compactMap(Candidate.init(item:)),
+                    more: Set(counts.filter { $0.value >= pageSize }.keys))
     }
 }
 

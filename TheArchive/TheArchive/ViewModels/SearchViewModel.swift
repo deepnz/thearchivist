@@ -1,105 +1,273 @@
 import Foundation
 import Combine
 
+/// One row of results: the films, or the TV shows.
+struct SearchRow: Identifiable, Equatable {
+    enum Paging { case idle, loading, failed }
+
+    let type: MediaType
+    var titles: [iTunesResult]
+    /// Whether the service has more of this kind than are shown.
+    var hasMore: Bool
+    var nextOffset: Int
+    var paging: Paging = .idle
+
+    var id: MediaType { type }
+}
+
+/// What one search found. The row with the better match comes first.
+struct SearchResults: Equatable {
+    let query: String
+    var rows: [SearchRow]
+}
+
+/// Why a search could not be answered, for saying so and what to do about it.
+enum SearchFailure: Equatable {
+    case offline, busy, unavailable
+
+    init(_ error: Error) {
+        switch error {
+        case let error as URLError where [.notConnectedToInternet, .networkConnectionLost,
+                                          .dataNotAllowed].contains(error.code):
+            self = .offline
+        case CheapChartsService.Failure.tooManyRequests, is iTunesLookupService.TooManyRequests:
+            self = .busy
+        default:
+            self = .unavailable
+        }
+    }
+}
+
+/// Searches as the text in the field changes.
+///
+/// Each search has two stages: CheapCharts finds the titles and their iTunes
+/// store IDs, then iTunes Lookup supplies the metadata that gets stored. The
+/// iTunes Search API would do both, but no longer returns catalogue video; see
+/// `CheapChartsService`.
 @MainActor
 final class SearchViewModel: ObservableObject {
-    @Published var query: String = ""
-    @Published var results: [iTunesResult] = []
-    @Published var isSearching: Bool = false
-    @Published var errorMessage: String? = nil
 
-    nonisolated static func isDuplicate(iTunesID: String, existingIDs: Set<String>) -> Bool {
-        existingIDs.contains(iTunesID)
+    enum Phase: Equatable {
+        /// Nothing typed.
+        case idle
+        /// The first answer is on its way.
+        case searching
+        case results(SearchResults)
+        case noMatches(query: String)
+        case failed(SearchFailure, query: String)
     }
 
-    /// Orders candidates so the title the user typed comes first.
-    ///
-    /// CheapCharts matches on individual words, so "batman beyond" also returns
-    /// "Beyond Paradise" and "Beyond the Bolex". Ranking rather than filtering
-    /// keeps the loose matches reachable — a search for a half-remembered title
-    /// should still show something — while putting exact matches at the top.
-    /// Seasons of one show keep their natural order, so "Game of Thrones"
-    /// lists season 1 before season 8.
-    nonisolated static func rank(
-        _ candidates: [CheapChartsService.Candidate],
-        for query: String
-    ) -> [CheapChartsService.Candidate] {
-        func normalise(_ s: String) -> String {
-            s.lowercased().filter { $0.isLetter || $0.isNumber }
-        }
+    @Published private(set) var phase: Phase = .idle
 
-        let target = normalise(query)
+    /// Whether an answer is on its way. Earlier results stay on screen
+    /// meanwhile, so the page does not empty at every letter.
+    @Published private(set) var isSearching = false
 
-        func tier(_ c: CheapChartsService.Candidate) -> Int {
-            let title = normalise(c.title)
-            if title == target { return 0 }
-            // A season's title carries its number ("Game of Thrones, Season 1"),
-            // so an exact show match is a prefix rather than a whole match.
-            if title.hasPrefix(target) { return 1 }
-            if title.contains(target) { return 2 }
-            return 3
-        }
+    /// The watchlist someone set out to add to, when they came to Search from
+    /// it. A title opened from the results then offers that list first.
+    @Published var targetListID: String? = nil
 
-        /// Season number, for a title ending in one. Without this "Batman
-        /// Beyond" leads with "Return of the Joker" — both are prefix matches,
-        /// and CheapCharts returns season 3 ahead of season 1.
-        func seasonNumber(_ c: CheapChartsService.Candidate) -> Int? {
-            guard c.type == .series,
-                  let range = c.title.range(of: #"(?i)season\s+(\d+)"#, options: .regularExpression)
-            else { return nil }
-            return Int(c.title[range].filter(\.isNumber))
-        }
+    /// The text in the field.
+    private(set) var query = ""
 
-        return candidates.enumerated()
-            .sorted { lhs, rhs in
-                let (lt, rt) = (tier(lhs.element), tier(rhs.element))
-                if lt != rt { return lt < rt }
+    private let services: TitleSearch
+    private let now: () -> Date
+    private let sleep: (TimeInterval) async throws -> Void
 
-                // Numbered seasons of the same show read in order, ahead of
-                // anything in the tier that is not a numbered season.
-                switch (seasonNumber(lhs.element), seasonNumber(rhs.element)) {
-                case let (l?, r?) where l != r: return l < r
-                case (.some, .none): return true
-                case (.none, .some): return false
-                default: break
-                }
+    private var pacer = SearchPacer()
+    private var search: (key: String, task: Task<Void, Never>)? = nil
+    /// Whether that search is still waiting for typing to pause.
+    private var isWaiting = false
+    private var pages: [MediaType: Task<Void, Never>] = [:]
 
-                // Otherwise preserve CheapCharts' own relevance order.
-                return lhs.offset < rhs.offset
-            }
-            .map(\.element)
+    /// Answers so far, so deleting a letter brings back the last one at once.
+    private var answers: [String: SearchResults] = [:]
+
+    /// The clock can be replaced for tests.
+    init(services: TitleSearch,
+         now: @escaping () -> Date = { Date() },
+         sleep: @escaping (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        self.services = services
+        self.now = now
+        self.sleep = sleep
     }
 
-    /// Searches in two stages: CheapCharts finds the titles and their iTunes
-    /// store IDs, then iTunes Lookup supplies the metadata that gets stored.
-    ///
-    /// The single-call iTunes Search path this replaces no longer returns
-    /// catalogue video — see `CheapChartsService` for what it does return.
-    /// Lookup is still Apple's, so the stored artwork, title and deep link
-    /// continue to agree with the store.
-    func search() async {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
+    // MARK: - Searching
+
+    /// Takes the text after each change to it, and searches when typing pauses.
+    func textChanged(to text: String) {
+        query = text
+        startSearch(asked: false)
+    }
+
+    /// Searches without waiting: the keyboard's Search key, or Try Again.
+    func searchNow() {
+        startSearch(asked: true)
+    }
+
+    /// Runs a search that had failed for want of a connection.
+    func connectionRestored() {
+        if case .failed(.offline, _) = phase { searchNow() }
+    }
+
+    private func startSearch(asked: Bool) {
+        let text = query.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let key = text.lowercased()
+
+        // Adding a space, or pressing Search, changes nothing once the search
+        // for this text has been sent.
+        if let search, search.key == key, !asked || !isWaiting { return }
+        search?.task.cancel()
+        search = nil
+        pages.values.forEach { $0.cancel() }
+        pages = [:]
+
+        guard !text.isEmpty else {
+            phase = .idle
+            isSearching = false
+            return
+        }
+        if let answer = answers[key] {
+            show(answer)
+            return
+        }
+
         isSearching = true
-        errorMessage = nil
-        do {
-            let candidates = try await CheapChartsService.search(query: trimmed)
-            let ranked = Self.rank(candidates, for: trimmed)
+        isWaiting = !asked
+        if case .results = phase {} else { phase = .searching }
+        search = (key, Task { await run(text, key: key, asked: asked) })
+    }
 
-            if ranked.isEmpty {
-                results = []
-                errorMessage = "No results for \"\(trimmed)\""
-            } else {
-                results = try await iTunesLookupService.lookup(ids: ranked.map(\.storeID))
-                if results.isEmpty { errorMessage = "No results for \"\(trimmed)\"" }
-            }
-        } catch let error as URLError where error.code == .notConnectedToInternet {
-            errorMessage = "No connection — check your network and try again"
-            results = []
+    private func run(_ text: String, key: String, asked: Bool) async {
+        do {
+            let delay = asked ? pacer.delayWhenAsked(at: now())
+                              : pacer.delayWhileTyping(text, at: now())
+            if delay > 0 { try await sleep(delay) }
+            try Task.checkCancellation()
+            isWaiting = false
+            let answer = try await results(for: text)
+            guard !Task.isCancelled else { return }
+            if answers.count >= 60 { answers = [:] }
+            answers[key] = answer
+            search = nil
+            show(answer)
         } catch {
-            errorMessage = "Search unavailable — try again in a moment"
-            results = []
+            // A newer search cancelled this one and now owns the page.
+            guard !Task.isCancelled else { return }
+            search = nil
+            isSearching = false
+            phase = .failed(SearchFailure(error), query: text)
         }
+    }
+
+    private func show(_ answer: SearchResults) {
         isSearching = false
+        phase = answer.rows.isEmpty ? .noMatches(query: answer.query) : .results(answer)
+    }
+
+    private func results(for text: String) async throws -> SearchResults {
+        let page = try await find(text, .all, offset: 0)
+        let ranked = SearchRanking.rank(page.candidates, for: text)
+        let titles = try await lookUp(ranked)
+
+        var rows = MediaType.allCases.compactMap { type -> SearchRow? in
+            let found = titles.filter { $0.type == type }
+            guard !found.isEmpty else { return nil }
+            return SearchRow(type: type, titles: found, hasMore: page.more.contains(type),
+                             nextOffset: CheapChartsService.pageSize)
+        }
+        // Films come first unless a TV show matches better: "the office" is a
+        // show, and no film has quite that name.
+        func bestMatch(_ type: MediaType) -> SearchRanking.Match {
+            ranked.first { $0.type == type }.map { SearchRanking.match($0, text) } ?? .loose
+        }
+        if bestMatch(.series) < bestMatch(.film) { rows.reverse() }
+        return SearchResults(query: text, rows: rows)
+    }
+
+    /// Asks CheapCharts, twice more if it could not run the search. See
+    /// `CheapChartsService.Failure.searchFailed`.
+    private func find(_ text: String, _ kind: CheapChartsService.ItemType,
+                      offset: Int) async throws -> CheapChartsService.Page {
+        for pause in [0.8, 1.6] {
+            do {
+                pacer.recordSearch(at: now())
+                return try await services.find(text, kind, offset)
+            } catch CheapChartsService.Failure.searchFailed {
+                try await sleep(pause)
+            }
+        }
+        pacer.recordSearch(at: now())
+        return try await services.find(text, kind, offset)
+    }
+
+    private func lookUp(_ candidates: [CheapChartsService.Candidate]) async throws -> [iTunesResult] {
+        guard !candidates.isEmpty else { return [] }
+        try Task.checkCancellation()
+        let titles = try await services.lookUp(candidates.map(\.storeID))
+
+        // The store gives some titles no date, or one years ahead: the Star
+        // Wars trilogy is out in 2030. CheapCharts has a real year for those.
+        let years = Dictionary(candidates.map { ($0.storeID, $0.year) }, uniquingKeysWith: { first, _ in first })
+        let thisYear = Calendar(identifier: .gregorian).component(.year, from: now())
+        return titles.map { title in
+            guard title.year == 0 || title.year > thisYear,
+                  let year = years[title.id] ?? nil else { return title }
+            var title = title
+            title.year = year
+            return title
+        }
+    }
+
+    // MARK: - Longer rows
+
+    /// Fetches the next page of a row. Called as its last posters appear, and
+    /// by Try Again when a page has failed.
+    func loadMore(_ type: MediaType) {
+        guard case .results(let results) = phase,
+              let row = results.rows.first(where: { $0.type == type }),
+              row.hasMore, row.paging != .loading else { return }
+        update(type, of: results.query) { $0.paging = .loading }
+        pages[type] = Task { await loadPages(of: row, for: results.query) }
+    }
+
+    private func loadPages(of row: SearchRow, for query: String) async {
+        let shown = Set(row.titles.map(\.id))
+        var offset = row.nextOffset
+        do {
+            // A page can turn out to hold nothing new. Stopping there would end
+            // the row early, since only a new poster asks for another page.
+            while true {
+                let delay = pacer.delayWhenAsked(at: now())
+                if delay > 0 { try await sleep(delay) }
+                let page = try await find(query, .init(row.type), offset: offset)
+                let ranked = SearchRanking.rank(page.candidates, for: query)
+                let titles = try await lookUp(ranked).filter { !shown.contains($0.id) }
+                try Task.checkCancellation()
+                offset += CheapChartsService.pageSize
+
+                let hasMore = page.more.contains(row.type)
+                guard !titles.isEmpty || !hasMore else { continue }
+                update(row.type, of: query) {
+                    $0.titles += titles
+                    $0.hasMore = hasMore
+                    $0.nextOffset = offset
+                    $0.paging = .idle
+                }
+                return
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            update(row.type, of: query) { $0.paging = .failed }
+        }
+    }
+
+    /// Changes one row, if the results are still the ones it belongs to.
+    private func update(_ type: MediaType, of query: String, _ change: (inout SearchRow) -> Void) {
+        guard case .results(var results) = phase, results.query == query,
+              let i = results.rows.firstIndex(where: { $0.type == type }) else { return }
+        change(&results.rows[i])
+        phase = .results(results)
+        if results.rows[i].paging == .idle { answers[query.lowercased()] = results }
     }
 }

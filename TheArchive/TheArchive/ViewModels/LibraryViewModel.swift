@@ -53,8 +53,23 @@ final class LibraryViewModel: ObservableObject {
     /// actually failed to load and invites them to re-add titles they own.
     @Published var loadError: String? = nil
 
+    /// Titles whose latest change has not reached the store.
+    @Published private(set) var unsavedIDs: Set<String> = []
+
+    /// A title that could not be removed and is back in the library. Cleared
+    /// by the page that says so.
+    @Published var removalFailure: LibraryItem? = nil
+
+    private let store: LibraryStore
+    private let queue = SaveQueue()
+
     private let monitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "archive.network")
+
+    init(store: LibraryStore) {
+        self.store = store
+        queue.onFailuresChanged = { [weak self] in self?.unsavedIDs = $0 }
+    }
 
     /// The page for a watchlist, or for the library section in `typeFilter`
     /// when no list is given. A list shows its films and TV shows together.
@@ -75,6 +90,111 @@ final class LibraryViewModel: ObservableObject {
         }
         monitor.start(queue: monitorQueue)
     }
+
+    // MARK: - Editing
+    //
+    // Each edit shows at once and is saved behind it, so no page waits on the
+    // network. A page closed straight after an edit does not stop the save.
+
+    /// The library's copy of a title, by its store ID.
+    func item(iTunesID: String) -> LibraryItem? {
+        items.first { $0.iTunesID == iTunesID }
+    }
+
+    /// Adds a title from the store, unless it is already in the library. The
+    /// catalogue number follows when the store has handed one out.
+    @discardableResult
+    func add(_ result: iTunesResult) -> LibraryItem {
+        // Checked and added in one step. The number used to be fetched first,
+        // and pressing Add twice in those seconds added the title twice.
+        if let existing = item(iTunesID: result.id) { return existing }
+        let item = LibraryItem(
+            id: UUID().uuidString,
+            catalogID: CloudKitService.fallbackCatalogID(type: result.type),
+            iTunesID: result.id,
+            title: result.title,
+            year: result.year,
+            type: result.type,
+            artworkURL: result.artworkURL,
+            // Apple's own genre seeds the tags, so a title arrives filterable
+            // rather than untagged. The title page can change it.
+            genres: result.genre.map { [$0] } ?? [],
+            watched: false,
+            dateAdded: Date()
+        )
+        items.append(item)
+        save(item.id)
+        return item
+    }
+
+    /// Changes a title and saves it.
+    func update(_ id: String, _ change: (inout LibraryItem) -> Void) {
+        guard let i = index(of: id) else { return }
+        var item = items[i]
+        change(&item)
+        guard item != items[i] else { return }
+        items[i] = item
+        save(id)
+    }
+
+    /// Takes a title out of the library. If the store cannot delete it, it
+    /// comes back, and `onFailure` runs.
+    func remove(_ item: LibraryItem, onFailure: @escaping () -> Void = {}) {
+        guard let i = index(of: item.id) else { return }
+        let removed = items.remove(at: i)
+        guard removed.ckRecord != nil || queue.isRunning(removed.id) else {
+            // It never reached the store, so there is nothing to delete there.
+            queue.forget(removed.id)
+            return
+        }
+        queue.send(removed.id) { [weak self] in
+            guard let self else { return }
+            do {
+                try await store.deleteItem(removed)
+            } catch {
+                // Added again in the meantime, it is not to come back twice.
+                guard self.item(iTunesID: removed.iTunesID) == nil else { return }
+                items.append(removed)
+                removalFailure = removed
+                onFailure()
+            }
+        }
+    }
+
+    /// Takes in the library as the store has it, keeping what was added here
+    /// while it could not be loaded.
+    func load(_ stored: [LibraryItem]) {
+        let known = Set(stored.map(\.iTunesID))
+        items = stored + items.filter { !known.contains($0.iTunesID) }
+        // Titles saved while no number could be had get one now.
+        for item in items where item.catalogNumber == nil { save(item.id) }
+    }
+
+    /// Sends the changes that could not be saved again.
+    func retryUnsaved() { queue.retryFailed() }
+
+    private func save(_ id: String) {
+        queue.send(id) { [weak self] in try await self?.sendToStore(id) }
+    }
+
+    /// Saves a title as it is now, giving it a catalogue number first if it is
+    /// waiting for one.
+    private func sendToStore(_ id: String) async throws {
+        guard let waiting = item(id) else { return }
+        if waiting.catalogNumber == nil {
+            let highest = items.filter { $0.type == waiting.type }.compactMap(\.catalogNumber).max() ?? 0
+            let catalogID = await store.nextCatalogID(type: waiting.type, above: highest)
+            if let i = index(of: id) { items[i].catalogID = catalogID }
+        }
+        guard let item = item(id) else { return }
+        let saved = try await store.saveItem(item)
+        // Only the record is taken from the reply: an edit made while the save
+        // was on its way stays, and has its own save waiting.
+        if let i = index(of: id) { items[i].ckRecord = saved.ckRecord }
+    }
+
+    private func item(_ id: String) -> LibraryItem? { items.first { $0.id == id } }
+    private func index(of id: String) -> Int? { items.firstIndex { $0.id == id } }
 
     // MARK: - Static pure functions (testable without @MainActor)
 
@@ -100,11 +220,17 @@ final class LibraryViewModel: ObservableObject {
     }
 
     nonisolated static func sort(_ items: [LibraryItem], by order: SortOrder) -> [LibraryItem] {
+        // Reads numbers as numbers, as the Finder does. A plain comparison put
+        // season 10 of a show between its first and second.
+        func inOrder(_ lhs: LibraryItem, _ rhs: LibraryItem) -> Bool {
+            lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+        }
         switch order {
-        case .az:          return items.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
-        case .za:          return items.sorted { $0.title.localizedCompare($1.title) == .orderedDescending }
-        case .yearNewest:  return items.sorted { $0.year > $1.year }
-        case .yearOldest:  return items.sorted { $0.year < $1.year }
+        case .az:          return items.sorted(by: inOrder)
+        case .za:          return items.sorted { inOrder($1, $0) }
+        // Titles from one year read A to Z.
+        case .yearNewest:  return items.sorted { $0.year == $1.year ? inOrder($0, $1) : $0.year > $1.year }
+        case .yearOldest:  return items.sorted { $0.year == $1.year ? inOrder($0, $1) : $0.year < $1.year }
         case .newestAdded: return items.sorted { $0.dateAdded > $1.dateAdded }
         }
     }

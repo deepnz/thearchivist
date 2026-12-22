@@ -1,12 +1,12 @@
 import Foundation
 import CloudKit
 
-nonisolated enum MediaType: String {
+nonisolated enum MediaType: String, CaseIterable {
     case film = "film"
     case series = "series"
 }
 
-struct LibraryItem: Identifiable, Hashable {
+nonisolated struct LibraryItem: CatalogueTitle, Identifiable, Hashable {
     let id: String            // CKRecord.ID recordName (UUID string)
     var catalogID: String     // display-only: MV-XXXX or SV-XXXX
     var iTunesID: String      // dedup + deep link key
@@ -20,19 +20,22 @@ struct LibraryItem: Identifiable, Hashable {
     // Preserved so updates retain the server changeTag
     var ckRecord: CKRecord?
 
-    /// Year as a bare 4-digit string, for use in `Text`.
-    ///
-    /// A string containing interpolation binds to `Text`'s `LocalizedStringKey`
-    /// overload, which formats interpolated numbers with locale grouping and
-    /// renders 1954 as "1,954". Converting to String first selects the
-    /// `Text(String)` overload, which does no formatting. The same applies to a
-    /// ternary of such strings, so both shapes need this.
-    var yearText: String { String(year) }
-
     // Equality is synthesized and covers every field. When it compared only the
     // ID, SwiftUI saw no change in a title that had just been marked watched
     // and kept its old poster card, without the checkmark.
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+    // MARK: - Catalogue number
+
+    /// The number in its catalogue ID, or nil while it is waiting for one: just
+    /// added, or saved while the counter could not be reached.
+    var catalogNumber: Int? { Int(catalogID.drop { !$0.isNumber }) }
+
+    /// The catalogue ID as shown. "MV-????" looked like a fault in a title
+    /// that is only waiting for its number.
+    var catalogLabel: String {
+        catalogNumber == nil ? catalogID.replacingOccurrences(of: "?", with: "·") : catalogID
+    }
 
     // MARK: - CKRecord keys
     private enum Keys {

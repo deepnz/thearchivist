@@ -1,0 +1,413 @@
+import Accessibility
+import SwiftUI
+import UIKit
+
+private let predefinedGenres = [
+    "Action","Adventure","Animation","Biography","Comedy","Crime",
+    "Documentary","Drama","Fantasy","Horror","Mystery","Romance",
+    "Sci-Fi","Thriller","War","Western"
+]
+
+/// What can have focus on a title's page.
+enum TitleFocus: Hashable {
+    case openInAppleTV, watched
+    case genre(String), addGenre
+    case library, list(String), newList, tryAgain
+}
+
+/// A title's page: what it is on the left, where it is filed on the right.
+///
+/// One page for a search result and for a title in the library, so adding,
+/// choosing watchlists and removing work the same from both. It covers the
+/// screen, and Back returns to the poster it was opened from.
+struct TitleView: View {
+
+    /// Where the page was opened, which decides where focus starts.
+    enum Origin {
+        case library
+        /// From Search, with the watchlist someone set out to add to, if they
+        /// came from one.
+        case search(listID: String?)
+    }
+
+    let title: iTunesResult
+    let origin: Origin
+
+    @EnvironmentObject var libraryVM: LibraryViewModel
+    @EnvironmentObject var watchlistVM: WatchlistViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @FocusState private var focus: TitleFocus?
+    @State private var hasOpened = false
+
+    /// What the last press did. It takes the place of the hint for the control
+    /// pressed, until focus moves on.
+    @State private var outcome: (focus: TitleFocus, text: String)? = nil
+
+    @State private var prompt: TextPrompt? = nil
+    @State private var asksToRemove = false
+    @State private var showOpenError = false
+
+    private var actions: TitleActions {
+        TitleActions(title: title, library: libraryVM, watchlists: watchlistVM)
+    }
+
+    var body: some View {
+        let actions = actions
+        let item = actions.item
+
+        ZStack {
+            ArchiveTheme.background.ignoresSafeArea()
+
+            HStack(alignment: .top, spacing: 56) {
+                particulars(item)
+                    .frame(width: 350, alignment: .leading)
+
+                story(item)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .focusSection()
+                    .defaultFocus($focus, .openInAppleTV, priority: .userInitiated)
+
+                TitlePanel(actions: actions,
+                           focus: $focus,
+                           note: note,
+                           isOutcome: outcome?.focus == focus && outcome != nil,
+                           isUnsaved: isUnsaved,
+                           onLibrary: pressLibrary,
+                           onList: { report(actions.toggle($0), at: .list($0.id)) },
+                           onNewList: askForListName,
+                           onTryAgain: tryAgain)
+                    .frame(width: 430)
+                    .focusSection()
+                    // Not the library button once the title is in there: that
+                    // one removes it.
+                    .defaultFocus($focus, item == nil ? .library : firstListRow, priority: .userInitiated)
+            }
+            .padding(.vertical, 12)
+        }
+        .textPrompt($prompt)
+        // Once only, and a turn later: the controls do not exist yet when
+        // onAppear fires.
+        .onAppear {
+            guard !hasOpened else { return }
+            hasOpened = true
+            let start = startingFocus
+            DispatchQueue.main.async { focus = start }
+        }
+        .alert("Remove from Library?", isPresented: $asksToRemove) {
+            Button("Remove", role: .destructive) { remove() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(actions.removalQuestion)
+        }
+        .alert("Could not open the Apple TV app.", isPresented: $showOpenError) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    // MARK: - Focus
+
+    /// From Search, the first press files the title: in the library, or on the
+    /// list someone came from. From the Library, it plays.
+    private var startingFocus: TitleFocus {
+        guard case .search(let listID) = origin else { return .openInAppleTV }
+        if let listID, watchlistVM.watchlists.contains(where: { $0.id == listID }) { return .list(listID) }
+        return actions.item == nil ? .library : firstListRow
+    }
+
+    private var firstListRow: TitleFocus {
+        watchlistVM.watchlists.first.map { .list($0.id) } ?? .newList
+    }
+
+    /// The line under the watchlists: what the last press did, or what the next
+    /// one will do.
+    private var note: String {
+        if let outcome, outcome.focus == focus { return outcome.text }
+        switch focus {
+        case .library: return actions.libraryHint
+        case .newList: return actions.newListHint
+        case .list(let id):
+            return watchlistVM.watchlists.first { $0.id == id }.map(actions.hint(for:)) ?? ""
+        default: return ""
+        }
+    }
+
+    private var isUnsaved: Bool {
+        !libraryVM.unsavedIDs.isEmpty || !watchlistVM.unsavedIDs.isEmpty
+    }
+
+    // MARK: - Actions
+
+    private func report(_ text: String, at control: TitleFocus) {
+        outcome = (control, text)
+        AccessibilityNotification.Announcement(text).post()
+    }
+
+    private func pressLibrary() {
+        if actions.item == nil {
+            report(actions.addToLibrary(), at: .library)
+        } else {
+            asksToRemove = true
+        }
+    }
+
+    private func remove() {
+        let text = actions.removeFromLibrary()
+        if case .library = origin {
+            // The poster this page was opened from is gone.
+            dismiss()
+        } else {
+            report(text, at: .library)
+        }
+    }
+
+    private func askForListName() {
+        prompt = TextPrompt(placeholder: "Name for the new list") { name in
+            guard let made = actions.createList(named: name) else { return }
+            report(made.message, at: .list(made.list.id))
+            // Onto the new row, once it is there.
+            DispatchQueue.main.async { focus = .list(made.list.id) }
+        }
+    }
+
+    private func askForGenre() {
+        prompt = TextPrompt(placeholder: "Name for the genre") { actions.add(genre: $0, known: predefinedGenres) }
+    }
+
+    private func tryAgain() {
+        libraryVM.retryUnsaved()
+        watchlistVM.retryUnsaved()
+        // This button goes once everything is saved.
+        focus = firstListRow
+    }
+
+    private func openInAppleTV() {
+        // The old videos:// scheme dates from when the iTunes Store was a
+        // separate app on tvOS; it no longer resolves, so the button silently
+        // did nothing. Movies and TV now live in the Apple TV app, which claims
+        // the itunes.apple.com and tv.apple.com domains via associated domains.
+        //
+        // The store URL below redirects to the modern
+        // tv.apple.com/.../umc.cmc.<opaque-id> page. That umc identifier is not
+        // derivable from the numeric iTunes ID, so linking by store URL and
+        // letting Apple resolve it is the only option that works from the ID
+        // the app stores.
+        let kind = title.type == .film ? "movie" : "tv-season"
+        // The storefront segment has to match the one the ID came from: a US
+        // id is meaningless in the German store, so a hardcoded "/us/" sent
+        // non-US users to a page that does not exist.
+        let region = Storefront.deepLinkRegion
+        let candidates = [
+            "https://itunes.apple.com/\(region)/\(kind)/id\(title.id)",
+            "https://tv.apple.com/\(region)/\(kind)/id\(title.id)",
+        ].compactMap(URL.init(string:))
+
+        Task {
+            for url in candidates {
+                if await UIApplication.shared.open(url) { return }
+            }
+            showOpenError = true
+        }
+    }
+
+    // MARK: - Particulars
+
+    /// The poster, with the facts about the title beneath it.
+    private func particulars(_ item: LibraryItem?) -> some View {
+        VStack(alignment: .leading, spacing: 26) {
+            // TV artwork is square. Here there is room to show it that way.
+            PosterImage(artworkURL: title.artworkURL, title: title.title,
+                        size: CGSize(width: 350, height: title.type == .film ? 525 : 350))
+                .overlay(Rectangle().stroke(ArchiveTheme.border, lineWidth: 1))
+                .accessibilityHidden(true)
+
+            Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 18) {
+                GridRow {
+                    fact("TYPE", title.type == .film ? "Film" : "TV Show")
+                    if title.year > 0 { fact("YEAR", title.yearText) }
+                }
+                if title.rating != nil || title.length != nil {
+                    GridRow {
+                        if let rating = title.rating { fact("RATED", rating) }
+                        if let length = title.length { fact("LENGTH", length) }
+                    }
+                }
+                if let item {
+                    GridRow {
+                        fact("ADDED", item.dateAdded.formatted(.dateTime.day().month(.abbreviated).year()))
+                            .gridCellColumns(2)
+                    }
+                }
+            }
+        }
+    }
+
+    private func fact(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(ArchiveTheme.captionFont())
+                .foregroundColor(ArchiveTheme.textMuted)
+                .kerning(3)
+            Text(value)
+                .font(ArchiveTheme.bodyFont(size: 25))
+                .foregroundColor(ArchiveTheme.textPrimary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Story
+
+    private func story(_ item: LibraryItem?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            BarbershopStripe()
+            slate(item)
+                .padding(.top, 16)
+            Text(title.name)
+                .font(ArchiveTheme.titleFont(size: 52))
+                .foregroundColor(ArchiveTheme.textPrimary)
+                .lineLimit(3)
+                .minimumScaleFactor(0.6)
+                .padding(.top, 6)
+                .accessibilityAddTraits(.isHeader)
+            if let season = title.season {
+                Text(season)
+                    .font(ArchiveTheme.bodyFont(size: 28))
+                    .foregroundColor(ArchiveTheme.accent)
+                    .padding(.top, 2)
+            }
+            Rectangle()
+                .fill(ArchiveTheme.accent)
+                .frame(width: 64, height: 2)
+                .padding(.top, 16)
+
+            if let synopsis = title.synopsis {
+                Text(synopsis)
+                    .font(ArchiveTheme.bodyFont(size: ArchiveTheme.calloutSize))
+                    .foregroundColor(ArchiveTheme.textPrimary.opacity(0.85))
+                    .lineSpacing(6)
+                    .lineLimit(7)
+                    .padding(.top, 24)
+            }
+
+            HStack(spacing: 16) {
+                Button(action: openInAppleTV) {
+                    // One filled button on the page: the thing to do next.
+                    ArchiveButtonLabel(title: "Open in Apple TV", isFilled: item != nil, expands: true)
+                }
+                .buttonStyle(.archiveLabel(isFilled: item != nil))
+                .focused($focus, equals: .openInAppleTV)
+
+                Button { report(actions.toggleWatched(), at: .watched) } label: {
+                    ArchiveButtonLabel(title: item?.watched == true ? "Watched" : "Mark Watched",
+                                       systemImage: item?.watched == true ? "checkmark.circle.fill" : "circle",
+                                       expands: true)
+                }
+                .buttonStyle(.archiveLabel())
+                .focused($focus, equals: .watched)
+                .accessibilityAddTraits(.isToggle)
+            }
+            .padding(.top, 30)
+
+            // A title is tagged once it is in the library, where the genres
+            // sort it.
+            if let item {
+                genres(of: item)
+                    .padding(.top, 32)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: item == nil)
+    }
+
+    /// The title's catalogue number, stamped in when it gets one.
+    private func slate(_ item: LibraryItem?) -> some View {
+        let label = item?.catalogLabel ?? "NOT IN YOUR LIBRARY"
+        return HStack(spacing: 12) {
+            Text("▶")
+                .font(.system(size: 16))
+                .foregroundColor(ArchiveTheme.accent2Text)
+                .accessibilityHidden(true)
+            Text(label)
+                .font(ArchiveTheme.monoFont(size: 24))
+                .fontWeight(item == nil ? .regular : .bold)
+                .foregroundColor(item == nil ? ArchiveTheme.textMuted : ArchiveTheme.accent)
+                .kerning(3)
+                .id(label)
+                .transition(.asymmetric(insertion: .scale(scale: 1.6, anchor: .leading).combined(with: .opacity),
+                                        removal: .identity))
+        }
+        .animation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.35), value: label)
+    }
+
+    private func genres(of item: LibraryItem) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PerforationStrip()
+                .padding(.bottom, 12)
+            Text("GENRES")
+                .font(ArchiveTheme.captionFont())
+                .foregroundColor(ArchiveTheme.textMuted)
+                .kerning(3)
+            FlowLayout(spacing: 12) {
+                ForEach(predefinedGenres + item.genres.filter { !predefinedGenres.contains($0) }, id: \.self) { genre in
+                    let isOn = item.genres.contains(genre)
+                    Button { actions.toggle(genre: genre) } label: {
+                        chip(genre, tint: isOn ? ArchiveTheme.accent : ArchiveTheme.textMuted, isOn: isOn)
+                    }
+                    .buttonStyle(ArchiveFocusButtonStyle())
+                    .focused($focus, equals: .genre(genre))
+                    .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
+                }
+                Button(action: askForGenre) {
+                    chip("＋ Add Genre", tint: ArchiveTheme.accent, isOn: false)
+                }
+                .buttonStyle(ArchiveFocusButtonStyle())
+                .focused($focus, equals: .addGenre)
+                .accessibilityLabel("Add genre")
+            }
+        }
+        // Down from either button enters the row at its start.
+        .focusSection()
+    }
+
+    private func chip(_ text: String, tint: Color, isOn: Bool) -> some View {
+        Text(text)
+            .font(ArchiveTheme.captionFont())
+            .foregroundColor(tint)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(isOn ? tint.opacity(0.14) : .clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(isOn ? tint.opacity(0.8) : ArchiveTheme.border, lineWidth: 1)
+            )
+    }
+}
+
+// MARK: - FlowLayout (wrapping HStack for chips)
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, maxH: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > width { x = 0; y += maxH + spacing; maxH = 0 }
+            x += size.width + spacing
+            maxH = max(maxH, size.height)
+        }
+        return CGSize(width: width, height: y + maxH)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, maxH: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX { x = bounds.minX; y += maxH + spacing; maxH = 0 }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            maxH = max(maxH, size.height)
+        }
+    }
+}

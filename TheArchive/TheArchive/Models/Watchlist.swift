@@ -1,14 +1,27 @@
 import Foundation
 import CloudKit
 
-struct Watchlist: Identifiable, Hashable {
+nonisolated struct Watchlist: Identifiable, Hashable {
     let id: String       // CKRecord.ID recordName (UUID string)
     var name: String
     var itemIDs: [String]  // iTunesID values
     var ckRecord: CKRecord?
 
+    // Equality is synthesized and covers every field, as in LibraryItem. When
+    // it compared only the ID, a row did not redraw once its list had gained
+    // or lost a title.
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
-    static func == (lhs: Watchlist, rhs: Watchlist) -> Bool { lhs.id == rhs.id }
+
+    func contains(iTunesID: String) -> Bool { itemIDs.contains(iTunesID) }
+
+    /// Combines two versions of a list that both started from `base`: what
+    /// either one added is in, and what either one removed is out.
+    static func merge(_ mine: [String], with theirs: [String], since base: [String]) -> [String] {
+        let removed = Set(base).subtracting(mine)
+        let kept = theirs.filter { !removed.contains($0) }
+        let known = Set(theirs).union(base)
+        return kept + mine.filter { !known.contains($0) }
+    }
 
     private enum Keys {
         static let name = "name"

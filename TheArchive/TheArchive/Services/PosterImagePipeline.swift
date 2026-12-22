@@ -2,6 +2,26 @@ import Foundation
 import ImageIO
 import UIKit
 
+/// The size of an image in pixels.
+nonisolated struct PixelSize: Hashable {
+    let width: Int
+    let height: Int
+
+    var longestEdge: Int { max(width, height) }
+
+    init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+
+    /// The pixels needed to fill `size` at `scale` without visible softening.
+    /// An unset environment reports a scale of zero, which counts as one.
+    init(filling size: CGSize, scale: CGFloat) {
+        width = Int((size.width * max(scale, 1)).rounded(.up))
+        height = Int((size.height * max(scale, 1)).rounded(.up))
+    }
+}
+
 /// Loads poster artwork, downsamples it to the size it is drawn at, and keeps
 /// the result in memory so a poster that scrolls back into view appears at
 /// once.
@@ -39,31 +59,25 @@ final class PosterImagePipeline {
     }
 
     /// The cache key for one URL at one decoded size. The same artwork drawn at
-    /// two sizes, such as a grid card and the detail screen, is two entries.
-    nonisolated static func cacheKey(for url: URL, maxPixelSize: Int) -> String {
-        "\(maxPixelSize)|\(url.absoluteString)"
-    }
-
-    /// The longest edge, in pixels, an image needs to fill `pointSize` at
-    /// `scale` without visible softening.
-    nonisolated static func maxPixelSize(for pointSize: CGSize, scale: CGFloat) -> Int {
-        Int((max(pointSize.width, pointSize.height) * max(scale, 1)).rounded(.up))
+    /// two sizes, such as a grid card and the title page, is two entries.
+    nonisolated static func cacheKey(for url: URL, frame: PixelSize) -> String {
+        "\(frame.width)x\(frame.height)|\(url.absoluteString)"
     }
 
     /// The image already in memory, if any. Synchronous, so a view can draw a
     /// cached poster on its first frame rather than flashing its placeholder.
-    func cachedImage(for url: URL, maxPixelSize: Int) -> UIImage? {
-        memory.object(forKey: Self.cacheKey(for: url, maxPixelSize: maxPixelSize) as NSString)
+    func cachedImage(for url: URL, frame: PixelSize) -> UIImage? {
+        memory.object(forKey: Self.cacheKey(for: url, frame: frame) as NSString)
     }
 
-    /// Returns the image for `url` decoded to at most `maxPixelSize` on its
-    /// longest edge, or nil if it cannot be fetched or decoded.
+    /// Returns the image for `url` at the shape and size of `frame`, or nil if
+    /// it cannot be fetched or decoded.
     ///
     /// Concurrent requests for the same image share one download. The shared
     /// work is not cancelled when a caller goes away: a poster scrolled past
     /// mid-load still lands in the cache, ready for when it scrolls back.
-    func image(for url: URL, maxPixelSize: Int) async -> UIImage? {
-        let key = Self.cacheKey(for: url, maxPixelSize: maxPixelSize) as NSString
+    func image(for url: URL, frame: PixelSize) async -> UIImage? {
+        let key = Self.cacheKey(for: url, frame: frame) as NSString
         if let cached = memory.object(forKey: key) { return cached }
         if let pending = inFlight[key] { return await pending.value }
 
@@ -75,7 +89,10 @@ final class PosterImagePipeline {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return nil
             }
-            return PosterImagePipeline.downsample(data, maxPixelSize: maxPixelSize)
+            guard let image = PosterImagePipeline.downsample(data, maxPixelSize: frame.longestEdge) else {
+                return nil
+            }
+            return PosterImagePipeline.reshaped(image, to: frame)
         }
         inFlight[key] = task
         let image = await task.value
@@ -110,6 +127,54 @@ final class PosterImagePipeline {
             return nil
         }
         return UIImage(cgImage: cgImage)
+    }
+
+    /// Sets artwork of another shape on a canvas the shape of `frame`.
+    ///
+    /// Apple's artwork for TV is square, whatever size is asked for. Filling a
+    /// 2:3 poster with it cut a third off its width, often through the show's
+    /// name. Here the whole picture sits at the top, over an enlarged, darkened
+    /// copy of itself, and the card's title goes in the space underneath.
+    ///
+    /// Drawn once, off the main thread, so a grid of TV shows costs no more to
+    /// scroll than one of films.
+    nonisolated static func reshaped(_ image: UIImage, to frame: PixelSize) -> UIImage {
+        guard let art = image.cgImage, frame.width > 0, frame.height > 0 else { return image }
+        let shape = CGFloat(art.width) / CGFloat(art.height)
+        let target = CGFloat(frame.width) / CGFloat(frame.height)
+        // Film posters are not all exactly 2:3. Those lose a sliver at the edge.
+        guard abs(shape - target) > 0.08,
+              let backdrop = enlargedBackdrop(of: art),
+              let context = bitmapContext(width: frame.width, height: frame.height)
+        else { return image }
+
+        let canvas = CGRect(x: 0, y: 0, width: frame.width, height: frame.height)
+        context.interpolationQuality = .high
+        context.draw(backdrop, in: canvas)
+        context.setFillColor(red: 0, green: 0, blue: 0, alpha: 0.45)
+        context.fill(canvas)
+
+        let scale = min(canvas.width / CGFloat(art.width), canvas.height / CGFloat(art.height))
+        let size = CGSize(width: CGFloat(art.width) * scale, height: CGFloat(art.height) * scale)
+        // Core Graphics counts up from the bottom edge.
+        context.draw(art, in: CGRect(x: (canvas.width - size.width) / 2, y: canvas.height - size.height,
+                                     width: size.width, height: size.height))
+        return context.makeImage().map { UIImage(cgImage: $0) } ?? image
+    }
+
+    /// The artwork reduced to a few pixels. Stretched back up, it is a soft wash
+    /// of the picture's colours, with none of the cost of a live blur.
+    private nonisolated static func enlargedBackdrop(of art: CGImage) -> CGImage? {
+        guard let context = bitmapContext(width: 6, height: 9) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(art, in: CGRect(x: 0, y: 0, width: 6, height: 9))
+        return context.makeImage()
+    }
+
+    private nonisolated static func bitmapContext(width: Int, height: Int) -> CGContext? {
+        CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     }
 
     nonisolated static func decodedCost(of image: UIImage) -> Int {

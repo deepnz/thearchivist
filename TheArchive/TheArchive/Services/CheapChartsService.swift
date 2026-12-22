@@ -96,7 +96,8 @@ enum CheapChartsService {
         guard let url = searchURL(query: query, itemType: itemType, offset: offset) else {
             throw URLError(.badURL)
         }
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let request = URLRequest(url: url, timeoutInterval: TitleSearch.timeout)
+        let (data, response) = try await URLSession.shared.data(for: request)
         if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
             throw status == 429 ? Failure.tooManyRequests : Failure.searchFailed
         }

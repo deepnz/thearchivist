@@ -6,9 +6,12 @@ final class SearchViewModelTests: XCTestCase {
 
     private let clock = TestClock()
     private let search = FakeSearch()
-    private lazy var vm = SearchViewModel(services: search.services,
-                                          now: { [clock] in clock.now },
-                                          sleep: { [clock] in try await clock.sleep($0) })
+    private lazy var vm = makeViewModel(search.services)
+
+    private func makeViewModel(_ services: TitleSearch) -> SearchViewModel {
+        SearchViewModel(services: services, now: { [clock] in clock.now },
+                        sleep: { [clock] in try await clock.sleep($0) })
+    }
 
     private func type(_ text: String) async {
         vm.textChanged(to: text)
@@ -124,7 +127,7 @@ final class SearchViewModelTests: XCTestCase {
 
     /// The store dates the Star Wars trilogy 2030, and some titles not at all.
     func test_year_comesFromCheapChartsWhenTheStoreHasNone() async {
-        let services = TitleSearch(
+        vm = makeViewModel(TitleSearch(
             find: { _, _, _ in
                 .init(candidates: ["1", "2", "3"].map {
                     .init(storeID: $0, title: "Star Wars", year: 2015, type: .film)
@@ -132,9 +135,7 @@ final class SearchViewModelTests: XCTestCase {
             },
             lookUp: { _ in
                 [.sample(id: "1", year: 2030), .sample(id: "2", year: 0), .sample(id: "3", year: 1977)]
-            })
-        vm = SearchViewModel(services: services, now: { [clock] in clock.now },
-                             sleep: { [clock] in try await clock.sleep($0) })
+            }))
         await type("star wars")
         await clock.advance(by: 1)
         guard case .results(let results) = vm.phase else { return XCTFail("no results") }
@@ -177,6 +178,29 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(rows, [["1"], ["2"]])
     }
 
+    /// A connection that was kept open and has died shows itself like this, and
+    /// the next request opens a new one. It used to say "You’re offline".
+    func test_lostConnection_isAskedAgain() async {
+        search.answer = { [search] _, kind, _ in
+            if kind == .all { throw URLError(.networkConnectionLost) }
+            return search.page([("1", "Laura", .film)])
+        }
+        let services = search.services
+        var failures = 1
+        vm = makeViewModel(TitleSearch(find: services.find, lookUp: {
+            if failures > 0 {
+                failures -= 1
+                throw URLError(.timedOut)
+            }
+            return try await services.lookUp($0)
+        }))
+        await type("laura")
+        await clock.advance(by: 0.6)
+        XCTAssertEqual(vm.phase, .searching)
+        await clock.advance(by: 1)
+        XCTAssertEqual(rows, [["1"]])
+    }
+
     func test_failure_saysWhy() async {
         for (error, failure) in [(URLError(.notConnectedToInternet) as Error, SearchFailure.offline),
                                  (CheapChartsService.Failure.tooManyRequests, .busy),
@@ -185,22 +209,27 @@ final class SearchViewModelTests: XCTestCase {
             search.answer = { _, _, _ in throw error }
             await type("laura")
             vm.searchNow()
-            await settle()
+            await clock.advance(by: 1)
             XCTAssertEqual(vm.phase, .failed(failure, query: "laura"))
             await type("")
         }
     }
 
-    func test_tryAgain_searchesAgain() async {
-        search.answer = { _, _, _ in throw URLError(.notConnectedToInternet) }
-        await type("laura")
-        await clock.advance(by: 1)
-        XCTAssertEqual(vm.phase, .failed(.offline, query: "laura"))
+    func test_restoredConnection_searchesAgain() async {
+        for (code, failure) in [(URLError.notConnectedToInternet, SearchFailure.offline),
+                                (.timedOut, .unavailable)] {
+            vm = makeViewModel(search.services)
+            search.answer = { _, _, _ in throw URLError(code) }
+            await type("laura")
+            await clock.advance(by: 0.6)
+            await clock.advance(by: 1)
+            XCTAssertEqual(vm.phase, .failed(failure, query: "laura"))
 
-        search.answer = { [search] _, _, _ in search.page([("1", "Laura", .film)]) }
-        vm.connectionRestored()
-        await settle()
-        XCTAssertEqual(rows, [["1"]])
+            search.answer = { [search] _, _, _ in search.page([("1", "Laura", .film)]) }
+            vm.connectionRestored()
+            await settle()
+            XCTAssertEqual(rows, [["1"]])
+        }
     }
 
     /// However fast the text changes, neither service is asked more often than
@@ -212,10 +241,10 @@ final class SearchViewModelTests: XCTestCase {
             return search.page([(query, query, .film)])
         }
         let services = search.services
-        vm = SearchViewModel(services: .init(find: services.find, lookUp: { [clock] in
+        vm = makeViewModel(TitleSearch(find: services.find, lookUp: { [clock] in
             asked[.apple, default: []].append(clock.now)
             return try await services.lookUp($0)
-        }), now: { [clock] in clock.now }, sleep: { [clock] in try await clock.sleep($0) })
+        }))
 
         for i in 0..<240 {
             // By turns "title 7" and "the title 8", which takes two requests.
@@ -239,8 +268,7 @@ final class SearchViewModelTests: XCTestCase {
         // Nothing seen before, so that every search takes a request to each service.
         search.answer = { [search] query, _, _ in search.page([(query, query, .film)]) }
         for gap in [0.4, 1, 2, 3] {
-            vm = SearchViewModel(services: search.services, now: { [clock] in clock.now },
-                                 sleep: { [clock] in try await clock.sleep($0) })
+            vm = makeViewModel(search.services)
             for title in ["the godfather", "good will hunting", "the lord of the rings"] {
                 for end in title.indices {
                     await clock.advance(by: gap)
@@ -333,7 +361,7 @@ final class SearchViewModelTests: XCTestCase {
         await type("batman")
         await clock.advance(by: 1)
         vm.loadMore(.film)
-        await settle()
+        await clock.advance(by: 1)
         guard case .results(let failed) = vm.phase else { return XCTFail("no results") }
         XCTAssertEqual(failed.rows[0].paging, .failed)
         XCTAssertEqual(rows, [["f1"]])

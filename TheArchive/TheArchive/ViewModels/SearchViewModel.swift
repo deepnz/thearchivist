@@ -23,12 +23,13 @@ struct SearchResults: Equatable {
 
 /// Why a search could not be answered, for saying so and what to do about it.
 enum SearchFailure: Equatable {
-    case offline, busy, unavailable
+    case offline, busy
+    /// The service failed or did not answer, which often passes at once.
+    case unavailable
 
     init(_ error: Error) {
         switch error {
-        case let error as URLError where [.notConnectedToInternet, .networkConnectionLost,
-                                          .dataNotAllowed].contains(error.code):
+        case let error as URLError where [.notConnectedToInternet, .dataNotAllowed].contains(error.code):
             self = .offline
         case CheapChartsService.Failure.tooManyRequests, is iTunesLookupService.TooManyRequests:
             self = .busy
@@ -107,9 +108,9 @@ final class SearchViewModel: ObservableObject {
         startSearch(asked: true)
     }
 
-    /// Runs a search that had failed for want of a connection.
+    /// Runs a failed search again, now that there is a connection.
     func connectionRestored() {
-        if case .failed(.offline, _) = phase { searchNow() }
+        if case .failed = phase { searchNow() }
     }
 
     private func startSearch(asked: Bool) {
@@ -190,8 +191,9 @@ final class SearchViewModel: ObservableObject {
     private func findBoth(_ text: String) async throws -> CheapChartsService.Page {
         if !CheapChartsService.isSlowTogether(text) {
             do {
-                return try await ask(text, .all, offset: 0)
-            } catch CheapChartsService.Failure.searchFailed {}
+                try await waitForRoom(at: .cheapCharts)
+                return try await services.find(text, .all, 0)
+            } catch where SearchFailure(error) == .unavailable {}
         }
         async let films = find(text, .movies, offset: 0)
         async let shows = find(text, .seasons, offset: 0)
@@ -200,22 +202,24 @@ final class SearchViewModel: ObservableObject {
                      more: pages.reduce(into: []) { $0.formUnion($1.more) })
     }
 
-    /// Asks CheapCharts for one kind of title, and once more if it could not
-    /// run the search.
+    /// Asks CheapCharts for one kind of title.
     private func find(_ text: String, _ kind: CheapChartsService.ItemType,
                       offset: Int) async throws -> CheapChartsService.Page {
-        do {
-            return try await ask(text, kind, offset: offset)
-        } catch CheapChartsService.Failure.searchFailed {
-            try await sleep(1)
-            return try await ask(text, kind, offset: offset)
-        }
+        try await ask(.cheapCharts) { try await services.find(text, kind, offset) }
     }
 
-    private func ask(_ text: String, _ kind: CheapChartsService.ItemType,
-                     offset: Int) async throws -> CheapChartsService.Page {
-        try await waitForRoom(at: .cheapCharts)
-        return try await services.find(text, kind, offset)
+    /// Sends a request when its service has room for it, and once more if the
+    /// service fails or does not answer.
+    private func ask<Answer>(_ service: SearchPacer.Service, leaving reserve: Int = 0,
+                             _ request: () async throws -> Answer) async throws -> Answer {
+        try await waitForRoom(at: service, leaving: reserve)
+        do {
+            return try await request()
+        } catch where SearchFailure(error) == .unavailable {
+            try await sleep(1)
+            try await waitForRoom(at: service, leaving: reserve)
+            return try await request()
+        }
     }
 
     /// Waits until a service can take another request, and counts it as sent.
@@ -248,8 +252,8 @@ final class SearchViewModel: ObservableObject {
     private func lookUp(_ ids: [String], leaving reserve: Int = 0) async throws -> [iTunesResult] {
         let unseen = ids.filter { known[$0] == nil }
         if !unseen.isEmpty {
-            try await waitForRoom(at: .apple, leaving: reserve)
-            for title in try await services.lookUp(unseen) { known[title.id] = title }
+            let titles = try await ask(.apple, leaving: reserve) { try await services.lookUp(unseen) }
+            for title in titles { known[title.id] = title }
         }
         try Task.checkCancellation()
         return ids.compactMap { known[$0] }

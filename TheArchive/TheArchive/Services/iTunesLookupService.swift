@@ -41,7 +41,8 @@ enum iTunesLookupService {
             Array(ids[$0..<min($0 + batchSize, ids.count)])
         }) {
             guard let url = lookupURL(ids: batch) else { continue }
-            let (data, response) = try await URLSession.shared.data(from: url)
+            let request = URLRequest(url: url, timeoutInterval: TitleSearch.timeout)
+            let (data, response) = try await URLSession.shared.data(for: request)
             if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
                 if status == 403 || status == 429 { throw TooManyRequests() }
                 throw URLError(.badServerResponse)

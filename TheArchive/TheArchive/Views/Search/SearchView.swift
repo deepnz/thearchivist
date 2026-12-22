@@ -13,8 +13,6 @@ struct SearchView: View {
     /// rather than the system white when the keyboard is up.
     @FocusState private var searchFieldFocused: Bool
 
-    private let columns = [GridItem(.adaptive(minimum: 220), spacing: 16)]
-
     var body: some View {
         ZStack {
             ArchiveTheme.background.ignoresSafeArea()
@@ -57,7 +55,7 @@ struct SearchView: View {
                 // Error / empty state
                 if let error = searchVM.errorMessage {
                     Text(error)
-                        .font(ArchiveTheme.monoFont(size: 16))
+                        .font(ArchiveTheme.calloutFont())
                         .foregroundColor(ArchiveTheme.textMuted)
                         .padding(40)
                     Spacer()
@@ -67,12 +65,13 @@ struct SearchView: View {
                     Spacer()
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: columns, spacing: 24) {
+                        LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
+                                  spacing: ArchiveGrid.rowSpacing) {
                             ForEach(searchVM.results) { result in
                                 Button { confirmAdd(result) } label: {
                                     searchCard(result)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ArchivePosterButtonStyle())
                             }
                         }
                         .padding(40)
@@ -100,17 +99,19 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 0) {
             PosterImage(artworkURL: result.artworkURL, title: result.title,
                         size: CGSize(width: 220, height: 330))
-            .cornerRadius(6)
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(ArchiveTheme.border, lineWidth: 1))
+            // Square corners, matching the library's poster cards and the
+            // square focus ring drawn around both.
+            .overlay(Rectangle().stroke(ArchiveTheme.border, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(result.title)
-                    .font(ArchiveTheme.bodyFont(size: 16))
+                    .font(ArchiveTheme.bodyFont(size: 22))
                     .foregroundColor(ArchiveTheme.textPrimary)
                     .lineLimit(2)
-                Text(result.type == .film ? "\(result.yearText) · FILM" : "SERIES · \(result.yearText)")
-                    .font(ArchiveTheme.monoFont(size: 12))
+                Text(result.type == .film ? "\(result.yearText) · FILM" : "TV SHOW · \(result.yearText)")
+                    .font(ArchiveTheme.monoFont(size: 18))
                     .foregroundColor(ArchiveTheme.textMuted)
+                    .lineLimit(1)
             }
             .padding(.top, 8)
             .frame(width: 220, alignment: .leading)

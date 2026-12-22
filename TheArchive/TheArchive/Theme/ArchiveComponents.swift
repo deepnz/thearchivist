@@ -168,17 +168,103 @@ private nonisolated struct SplitMix64 {
 // the control, which reads as a rendering error against the sepia and gold
 // theme. This replaces it with a gold border and a subtle lift, so focus is
 // still obvious from across a room without breaking the palette.
+//
+// `ring` defaults to gold. Pass a light colour for gold-filled buttons, where
+// a gold ring on a gold fill is invisible and focus could not be seen at all.
 struct ArchiveFocusButtonStyle: ButtonStyle {
-    @Environment(\.isFocused) private var isFocused
+    var ring: Color = ArchiveTheme.accent
+    var cornerRadius: CGFloat = 4
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .overlay(
-                RoundedRectangle(cornerRadius: 4)
-                    .stroke(ArchiveTheme.accent, lineWidth: isFocused ? 3 : 0)
-            )
-            .scaleEffect(isFocused ? 1.06 : 1.0)
-            .animation(.easeOut(duration: 0.15), value: isFocused)
+        FocusBody(configuration: configuration, ring: ring, cornerRadius: cornerRadius)
+    }
+
+    // isFocused is read in a View rather than on the style itself, so it
+    // tracks the button that is actually being drawn.
+    private struct FocusBody: View {
+        let configuration: ButtonStyleConfiguration
+        let ring: Color
+        let cornerRadius: CGFloat
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .stroke(ring, lineWidth: isFocused ? 3 : 0)
+                )
+                .shadow(color: .black.opacity(isFocused ? 0.5 : 0), radius: 12, y: 6)
+                // A click gives a small press-in, so a selection on the remote
+                // registers on screen even when it changes nothing else.
+                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.06 : 1.0))
+                .animation(.easeOut(duration: 0.15), value: isFocused)
+                .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+        }
+    }
+}
+
+// Focus treatment for poster cards in every grid: Library, Add Titles and
+// Search results.
+//
+// Those grids used `.plain`, whose tvOS focus effect is a slight lift with no
+// colour, so the focused poster was hard to pick out from across a room and
+// did not match the gold focus used by every other control. This follows the
+// design spec: a 1.08x lift, a gold ring and a gold glow. Grids leave at least
+// 20pt between cards so the lift never overlaps a neighbour.
+struct ArchivePosterButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PosterBody(configuration: configuration)
+    }
+
+    private struct PosterBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .overlay(
+                    Rectangle()
+                        .strokeBorder(ArchiveTheme.accent, lineWidth: isFocused ? 3 : 0)
+                )
+                .shadow(color: ArchiveTheme.accent.opacity(isFocused ? 0.4 : 0), radius: 12)
+                .scaleEffect(configuration.isPressed ? 1.04 : (isFocused ? 1.08 : 1.0))
+                .animation(.easeOut(duration: 0.18), value: isFocused)
+                .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+        }
+    }
+}
+
+// Spacing for the poster grids, shared so every grid leaves room for the
+// focus lift above. 220pt cards with 20pt gaps fit five columns beside the
+// Library's sidebar and seven across the full width of Search. Cards sit at
+// the leading edge of their columns, so the first one lines up with the
+// controls above the grid.
+enum ArchiveGrid {
+    static let columns = [GridItem(.adaptive(minimum: 220), spacing: 20, alignment: .topLeading)]
+    static let rowSpacing: CGFloat = 40
+}
+
+// Gold-filled label for a screen's main action, such as Done or Search Apple
+// TV. Pair it with ArchiveFocusButtonStyle and a textPrimary ring: a gold ring
+// is invisible against the fill.
+struct ArchiveFilledLabel: View {
+    let title: String
+    var systemImage: String? = nil
+
+    var body: some View {
+        Group {
+            if let systemImage {
+                Label(title, systemImage: systemImage)
+            } else {
+                Text(title)
+            }
+        }
+        .font(ArchiveTheme.bodyFont(size: 20).weight(.bold))
+        .foregroundColor(.black)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 14)
+        .background(ArchiveTheme.accent)
+        .cornerRadius(6)
     }
 }
 
@@ -189,15 +275,23 @@ struct ArchiveFocusButtonStyle: ButtonStyle {
 // fill and the focus ring drift apart. The ring is drawn on the same rounded
 // shape and inset as the row's own fill, so the two sit exactly together.
 struct ArchiveRowFocusStyle: ButtonStyle {
-    @Environment(\.isFocused) private var isFocused
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(ArchiveTheme.accent, lineWidth: isFocused ? 3 : 0)
-            )
-            .animation(.easeOut(duration: 0.12), value: isFocused)
+        RowBody(configuration: configuration)
+    }
+
+    private struct RowBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(ArchiveTheme.accent, lineWidth: isFocused ? 3 : 0)
+                )
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .animation(.easeOut(duration: 0.12), value: isFocused)
+        }
     }
 }
 

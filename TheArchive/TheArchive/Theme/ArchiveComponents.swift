@@ -60,52 +60,22 @@ struct PerforationStrip: View {
     }
 }
 
-// Section title with gold underline accent, like archive.html .topbar-view-title + .topbar-underline.
-struct SectionTitle: View {
-    let title: String
-    let meta: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(ArchiveTheme.titleFont(size: 44))
-                .foregroundColor(ArchiveTheme.textPrimary)
-            Rectangle()
-                .fill(ArchiveTheme.accent)
-                .frame(width: 64, height: 2)
-            if let meta {
-                Text(meta)
-                    .font(ArchiveTheme.captionFont())
-                    .foregroundColor(ArchiveTheme.textMuted)
-                    .kerning(2)
-                    .padding(.top, 2)
-            }
-        }
-    }
-}
-
 // Full-screen grain overlay (ports body::after from archive.html, lines 42-54).
-// Uses a deterministic CG noise image so we avoid bundling an asset.
+//
+// The grain is generated once as a bitmap holding one pixel per 2pt cell, then
+// scaled up without smoothing. It used to be a Canvas that filled every lit
+// cell as its own path, about 230,000 fills for a 1920x1080 screen, all on the
+// main thread each time the canvas drew. The seeded generator is the same, so
+// the pattern is too.
 struct GrainOverlay: View {
     var body: some View {
-        Canvas { ctx, size in
-            let step: CGFloat = 2
-            var rng = SplitMix64(seed: 0xA1C9E2)
-            var y: CGFloat = 0
-            while y < size.height {
-                var x: CGFloat = 0
-                while x < size.width {
-                    let v = Double(rng.nextUnitFloat())
-                    if v > 0.55 {
-                        let opacity = 0.10 + (v - 0.55) * 0.6
-                        ctx.fill(
-                            Path(CGRect(x: x, y: y, width: step, height: step)),
-                            with: .color(Color.white.opacity(opacity))
-                        )
-                    }
-                    x += step
-                }
-                y += step
+        GeometryReader { geo in
+            if let texture = GrainTexture.image(for: geo.size) {
+                Image(decorative: texture, scale: 1)
+                    .resizable()
+                    .interpolation(.none)
+                    .frame(width: CGFloat(texture.width) * GrainTexture.cellSize,
+                           height: CGFloat(texture.height) * GrainTexture.cellSize)
             }
         }
         .opacity(0.04)
@@ -114,8 +84,70 @@ struct GrainOverlay: View {
     }
 }
 
+/// Builds and caches the bitmap behind `GrainOverlay`.
+@MainActor
+enum GrainTexture {
+    /// Side of one grain cell, in points.
+    nonisolated static let cellSize: CGFloat = 2
+
+    private static var cached: (size: CGSize, image: CGImage)?
+
+    /// The grain for a view of `size`, built on first use and reused after.
+    static func image(for size: CGSize) -> CGImage? {
+        guard size.width >= cellSize, size.height >= cellSize else { return nil }
+        if let cached, cached.size == size { return cached.image }
+
+        let columns = Int((size.width / cellSize).rounded(.up))
+        let rows = Int((size.height / cellSize).rounded(.up))
+        guard let image = makeImage(columns: columns, rows: rows) else { return nil }
+        cached = (size, image)
+        return image
+    }
+
+    /// Premultiplied RGBA bytes, one pixel per cell, in the order the Canvas
+    /// version visited cells (row by row), so the generator yields the same
+    /// pattern. About 45% of cells are lit, white at 10% to 37% opacity.
+    nonisolated static func pixels(columns: Int, rows: Int) -> [UInt8] {
+        var rng = SplitMix64(seed: 0xA1C9E2)
+        var bytes = [UInt8](repeating: 0, count: columns * rows * 4)
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let v = Double(rng.nextUnitFloat())
+                guard v > 0.55 else { continue }
+                let opacity = 0.10 + (v - 0.55) * 0.6
+                // Premultiplied white: every channel carries the alpha.
+                let value = UInt8((opacity * 255).rounded())
+                let i = (row * columns + column) * 4
+                bytes[i] = value
+                bytes[i + 1] = value
+                bytes[i + 2] = value
+                bytes[i + 3] = value
+            }
+        }
+        return bytes
+    }
+
+    nonisolated static func makeImage(columns: Int, rows: Int) -> CGImage? {
+        guard columns > 0, rows > 0,
+              let provider = CGDataProvider(data: Data(pixels(columns: columns, rows: rows)) as CFData)
+        else { return nil }
+        return CGImage(width: columns,
+                       height: rows,
+                       bitsPerComponent: 8,
+                       bitsPerPixel: 32,
+                       bytesPerRow: columns * 4,
+                       space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider,
+                       decode: nil,
+                       shouldInterpolate: false,
+                       intent: .defaultIntent)
+    }
+}
+
 // Small deterministic RNG so grain pattern is stable per launch without bundling.
-private struct SplitMix64 {
+// Nonisolated so the grain can be generated, and tested, off the main actor.
+private nonisolated struct SplitMix64 {
     var state: UInt64
     init(seed: UInt64) { self.state = seed }
     mutating func next() -> UInt64 {

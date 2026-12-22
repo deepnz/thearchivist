@@ -7,7 +7,7 @@
 # for macOS to resolve it. The repo ships the file but does not install it, so
 # activate it first or the text silently falls back to a generic sans-serif:
 #
-#   cp TheArchive/Fonts/PlayfairDisplay-Italic.ttf ~/Library/Fonts/
+#   cp TheArchive/TheArchive/Fonts/PlayfairDisplay-Italic.ttf ~/Library/Fonts/
 #   ./tools/generate-app-icons.sh <out.brandassets>
 #   rm ~/Library/Fonts/PlayfairDisplay-Italic.ttf
 #

@@ -47,24 +47,43 @@ enum ArchiveTheme {
     static let cardBg = Color(hex: "#1a1510")
 
     // MARK: - Poster gradient fallback
-    // Deterministic gradient from title hash — matches archive.html system
-    static func posterGradient(for title: String) -> LinearGradient {
-        let gradients: [(Color, Color)] = [
-            (Color(hex: "#1a2a3a"), Color(hex: "#0d1a2a")),
-            (Color(hex: "#2a1a1a"), Color(hex: "#1a0d0d")),
-            (Color(hex: "#1a2a1a"), Color(hex: "#0d1a0d")),
-            (Color(hex: "#2a1a2a"), Color(hex: "#1a0d1a")),
-            (Color(hex: "#2a2a1a"), Color(hex: "#1a1a0d")),
-            (Color(hex: "#1a2a2a"), Color(hex: "#0d1a1a")),
-            (Color(hex: "#231a2a"), Color(hex: "#130d1a")),
-            (Color(hex: "#2a221a"), Color(hex: "#1a150d")),
+
+    /// Fallback gradients for posters without artwork, from archive.html.
+    /// Parsed once rather than on every call: the grid asks for one per card.
+    private static let posterGradients: [LinearGradient] = {
+        let stops: [(top: String, bottom: String)] = [
+            ("#1a2a3a", "#0d1a2a"),
+            ("#2a1a1a", "#1a0d0d"),
+            ("#1a2a1a", "#0d1a0d"),
+            ("#2a1a2a", "#1a0d1a"),
+            ("#2a2a1a", "#1a1a0d"),
+            ("#1a2a2a", "#0d1a1a"),
+            ("#231a2a", "#130d1a"),
+            ("#2a221a", "#1a150d"),
         ]
-        let index = abs(title.hashValue) % gradients.count
-        return LinearGradient(
-            colors: [gradients[index].0, gradients[index].1],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        return stops.map {
+            LinearGradient(colors: [Color(hex: $0.top), Color(hex: $0.bottom)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }()
+
+    /// The gradient for a title, the same one on every launch.
+    static func posterGradient(for title: String) -> LinearGradient {
+        posterGradients[posterGradientIndex(for: title, count: posterGradients.count)]
+    }
+
+    /// Which gradient a title gets.
+    ///
+    /// This used `title.hashValue`, which Swift seeds randomly per process, so
+    /// a title's placeholder changed colour from one launch to the next. FNV-1a
+    /// over the UTF-8 bytes is stable across launches and devices.
+    nonisolated static func posterGradientIndex(for title: String, count: Int) -> Int {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in title.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01b3
+        }
+        return Int(hash % UInt64(count))
     }
 }
 

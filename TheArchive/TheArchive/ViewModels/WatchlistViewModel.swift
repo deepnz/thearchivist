@@ -77,7 +77,9 @@ final class WatchlistViewModel: ObservableObject {
                 if let idx = watchlists.firstIndex(where: { $0.id == list.id }) {
                     watchlists[idx] = pruned
                 }
-                try? await ck.saveWatchlist(pruned)
+                // Through save(_:using:), so the record CloudKit returns is
+                // kept and the next edit to this list is an update.
+                await save(pruned, using: ck)
             }
         }
     }

@@ -23,7 +23,11 @@ enum CheapChartsService {
     private static let resultLimit = 20
 
     /// A search hit, carrying only what is needed to look the title up.
-    struct Candidate: Equatable {
+    ///
+    /// The wire-format types in this file are nonisolated: they are plain
+    /// values, and under the target's default main-actor isolation their
+    /// conformances could otherwise only be used on the main actor.
+    nonisolated struct Candidate: Equatable {
         let storeID: String
         let title: String
         let year: Int?
@@ -71,7 +75,7 @@ enum CheapChartsService {
 /// nest arrays under keys like `results.buymovies`. Both shapes are accepted so
 /// a change in the response envelope degrades to fewer results rather than a
 /// thrown error mid-search.
-struct CheapChartsSearchResponse: Decodable {
+nonisolated struct CheapChartsSearchResponse: Decodable {
     let status: String
     let items: [CheapChartsItem]
 
@@ -91,7 +95,7 @@ struct CheapChartsSearchResponse: Decodable {
     }
 }
 
-struct CheapChartsItem: Decodable {
+nonisolated struct CheapChartsItem: Decodable {
     let title: String?
     let mediaType: String?
     let releaseYear: String?
@@ -120,7 +124,7 @@ struct CheapChartsItem: Decodable {
 private extension CheapChartsService.Candidate {
     /// Fails for anything that is not purchasable video: search with
     /// `itemType=all` also returns ebooks, audiobooks and albums.
-    init?(item: CheapChartsItem) {
+    nonisolated init?(item: CheapChartsItem) {
         guard let storeID = item.storeID,
               let title = item.title, !title.isEmpty,
               let type = MediaType(cheapChartsMediaType: item.mediaType)
@@ -134,7 +138,7 @@ private extension CheapChartsService.Candidate {
 }
 
 private extension MediaType {
-    init?(cheapChartsMediaType raw: String?) {
+    nonisolated init?(cheapChartsMediaType raw: String?) {
         switch raw {
         case "movies": self = .film
         case "seasons": self = .series

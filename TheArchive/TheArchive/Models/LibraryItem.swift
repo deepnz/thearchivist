@@ -1,7 +1,7 @@
 import Foundation
 import CloudKit
 
-enum MediaType: String {
+nonisolated enum MediaType: String {
     case film = "film"
     case series = "series"
 }

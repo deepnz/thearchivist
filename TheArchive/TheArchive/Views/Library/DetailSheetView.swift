@@ -32,15 +32,8 @@ struct DetailSheetView: View {
                 // Left column: a larger poster with the item's particulars
                 // beneath it. The poster alone left most of this column empty.
                 VStack(alignment: .leading, spacing: 22) {
-                    AsyncImage(url: URL(string: currentItem.artworkURL)) { phase in
-                        if let img = phase.image {
-                            img.resizable().scaledToFill()
-                        } else {
-                            ArchiveTheme.posterGradient(for: currentItem.title)
-                        }
-                    }
-                    .frame(width: 350, height: 525)
-                    .clipped()
+                    PosterImage(artworkURL: currentItem.artworkURL, title: currentItem.title,
+                                size: CGSize(width: 350, height: 525))
                     .overlay(Rectangle().stroke(ArchiveTheme.border, lineWidth: 1))
 
                     VStack(alignment: .leading, spacing: 14) {
@@ -224,10 +217,6 @@ struct DetailSheetView: View {
                 .foregroundColor(ArchiveTheme.textPrimary)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private var divider: some View {
-        FilmStripDivider()
     }
 
     /// Genres and watchlists as one flowing module.

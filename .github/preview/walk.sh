@@ -13,12 +13,9 @@ sed -e 's/297D62842F71F9060021A50A/297D628E2F71F9060021A50A/' \
     -e 's/TheArchiveTests/TheArchiveUITests/g' \
     "$schemes/TheArchive.xcscheme" > "$schemes/Preview.xcscheme"
 cp .github/preview/WalkTests.swift TheArchive/TheArchiveUITests/
-# The app as it was on master has no place for sample results.
-if [ -z "${WITHOUT_SAMPLES:-}" ]; then
-  cp .github/preview/SampleSearch.swift TheArchive/TheArchive/Services/
-  sed -i '' 's/SearchViewModel(services: .live)/SearchViewModel(services: .preview)/' \
-      TheArchive/TheArchive/TheArchiveApp.swift
-fi
+cp .github/preview/SampleSearch.swift TheArchive/TheArchive/Services/
+sed -i '' 's/SearchViewModel(services: .live)/SearchViewModel(services: .preview)/' \
+    TheArchive/TheArchive/TheArchiveApp.swift
 
 only=()
 for t in "$@"; do only+=("-only-testing:TheArchiveUITests/WalkTests/$t"); done

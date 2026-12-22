@@ -34,13 +34,15 @@ extension TitleSearch {
                 try await Task.sleep(for: .milliseconds(300))
                 return ids.compactMap { id in
                     let isFilm = id.hasPrefix("90")
-                    guard let i = Int(id.dropFirst(2)) else { return nil }
-                    let (title, year) = isFilm ? films[i] : shows[i]
+                    // The library's own titles are numbered from 1.
+                    let isStored = !isFilm && !id.hasPrefix("80")
+                    guard let i = Int(id.dropFirst(2)) ?? (isStored ? 0 : nil) else { return nil }
+                    let (title, year) = isStored ? ("", 0) : isFilm ? films[i] : shows[i]
                     var result = iTunesResult(id: id, title: title, year: year, type: isFilm ? .film : .series,
-                                              artworkURL: "", genre: isFilm ? "Action" : "Animation")
+                                              artworkURL: "", genre: isFilm ? "Action & Adventure" : "Animation")
                     result.synopsis = "Gotham’s dark knight takes on the city’s worst, and finds that the line between justice and revenge is thinner than the cape he wears. With an unlikely ally and a car that can outrun anything on the road, he has one night to stop a plan that has been years in the making, before the lights go out for good and the city belongs to someone else. This sentence goes on for a while so that the text has to be cut somewhere."
-                    result.rating = isFilm ? "PG-13" : "TV-PG"
-                    if isFilm { result.minutes = 126 } else { result.episodes = 13 }
+                    result.rating = isFilm ? "PG-13" : isStored ? "NR" : "TV-PG"
+                    if isFilm || isStored { result.minutes = 126 } else { result.episodes = 13 }
                     return result
                 }
             })

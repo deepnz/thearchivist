@@ -325,6 +325,7 @@ final class WalkTests: XCTestCase {
         press(.select)
         settle(1)
         expect("Open in Apple TV", "a title in the library starts on Open in Apple TV")
+        settle(1)
         snap("81-title-page")
         press(.right)
         press(.select)
@@ -467,6 +468,9 @@ final class WalkTests: XCTestCase {
         choose("Delete")
         settle(1.5)
         expect("All Titles", "deleting a list goes to All Titles")
+        let isSelected = app.buttons.matching(NSPredicate(format: "label == 'All Titles' AND selected == true")).firstMatch.exists
+        print("TRACE \(isSelected ? "OK  " : "FAIL") the grid shows All Titles")
+        XCTAssertTrue(isSelected, "the grid shows another section")
         snap("114-deleted")
         printStore("four lists")
     }
@@ -558,7 +562,7 @@ final class WalkTests: XCTestCase {
         openSearchTab()
         press(.down)
         type("star wars")
-        settle(9)
+        waitForResult("Star Wars")
         snap("141-live-star-wars")
         press(.down)
         press(.right)
@@ -581,9 +585,30 @@ final class WalkTests: XCTestCase {
         settle(1)
         press(.up, until: "Keyboard")
         erase(9)
-        type("the office")
-        settle(12)
+        // The start of a great many titles, and slow for the service.
+        type("the")
+        settle(6)
+        snap("147-live-the")
+        type(" office")
+        waitForResult("The Office")
         snap("146-live-the-office")
+        erase(10)
+        type("lord of the rings")
+        waitForResult("Lord of the Rings")
+        snap("148-live-lord-of-the-rings")
+    }
+
+    /// Waits until the title is among the results, and logs how long that took.
+    private func waitForResult(_ title: String) {
+        let start = Date()
+        let card = app.buttons.matching(NSPredicate(
+            format: "label CONTAINS[c] %@ AND (label BEGINSWITH 'Film:' OR label BEGINSWITH 'TV show:')", title)).firstMatch
+        let isThere = card.waitForExistence(timeout: 25)
+        let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
+        print("TRACE \(isThere ? "OK  " : "FAIL") results for \(title) after \(seconds) s")
+        XCTAssertTrue(isThere, "no results for \(title)")
+        // For the posters.
+        settle(3)
     }
 
     /// A library filled through Search, on the real services: how every page
@@ -595,7 +620,7 @@ final class WalkTests: XCTestCase {
         press(.down)
         for (i, query) in ["casablanca", "jurassic park", "the office", "planet earth"].enumerated() {
             type(query)
-            settle(10)
+            waitForResult(query)
             press(.down)
             for n in 0..<4 {
                 press(.select)
@@ -650,27 +675,6 @@ final class WalkTests: XCTestCase {
         settle(3)
         press(.right)
         snap("159-live-add-titles")
-    }
-
-    /// How Search was before, for comparison. Runs on master, with
-    /// WITHOUT_SAMPLES=1.
-    func test90_before() throws {
-        try launch()
-        press(.up, until: "Library")
-        press(.right)
-        settle(1)
-        press(.down)
-        press(.select)
-        settle(1.5)
-        type("star wars\n")
-        settle(12)
-        snap("901-before-results")
-        press(.down)
-        press(.right)
-        snap("902-before-choosing")
-        press(.select)
-        settle(1.5)
-        snap("903-before-asks")
     }
 
     /// Presses the button of an alert, whichever way its buttons lie.

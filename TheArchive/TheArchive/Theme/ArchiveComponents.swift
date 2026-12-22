@@ -242,7 +242,8 @@ struct ArchivePosterButtonStyle: ButtonStyle {
 // edge of their columns, so the first one lines up with the controls above the
 // grid. The rows of search results use the same gap between cards.
 enum ArchiveGrid {
-    static let columns = [GridItem(.adaptive(minimum: 220), spacing: 20, alignment: .topLeading)]
+    static let spacing: CGFloat = 20
+    static let columns = [GridItem(.adaptive(minimum: 220), spacing: spacing, alignment: .topLeading)]
     static let rowSpacing: CGFloat = 40
 }
 

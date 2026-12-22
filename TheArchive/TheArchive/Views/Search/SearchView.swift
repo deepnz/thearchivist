@@ -179,7 +179,7 @@ struct SearchView: View {
             .font(ArchiveTheme.captionFont())
 
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 24) {
+                LazyHStack(alignment: .top, spacing: ArchiveGrid.spacing) {
                     ForEach(row.titles) { title in
                         Button { openTitle = title } label: {
                             PosterCardView(result: title, item: libraryVM.item(iTunesID: title.id))

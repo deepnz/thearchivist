@@ -101,7 +101,7 @@ struct SearchView: View {
             ArchiveWordmark(titleSize: 92, taglineSize: 24, alignment: .center)
                 .opacity(0.3)
             VStack(spacing: 12) {
-                Text(targetList.map { "Find a title to add to \($0.name)." }
+                Text(targetList.map { "Find a title to add to “\($0.name)”." }
                      ?? "Films and TV shows appear as you type.")
                 // Typing is the slow part of a search on a TV, and nothing else
                 // on the screen says that it can be skipped.
@@ -190,7 +190,7 @@ struct SearchView: View {
                             .scaleEffect(0.6)
                             .frame(height: 20)
                     }
-                    Text("“\(query)”" + (targetList.map { ", for \($0.name)" } ?? ""))
+                    Text("“\(query)”" + (targetList.map { ", for “\($0.name)”" } ?? ""))
                         .foregroundColor(ArchiveTheme.textMuted)
                         .lineLimit(1)
                 }

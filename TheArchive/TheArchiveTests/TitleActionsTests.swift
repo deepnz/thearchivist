@@ -33,8 +33,8 @@ final class TitleActionsTests: XCTestCase {
     func test_choosingAList_addsToTheLibraryToo() async {
         let noir = makeList("Film Noir")
         let actions = actions()
-        XCTAssertEqual(actions.hint(for: noir), "Adds it to Film Noir and to your library.")
-        XCTAssertEqual(actions.toggle(noir), "Added to your library and to Film Noir.")
+        XCTAssertEqual(actions.hint(for: noir), "Adds it to “Film Noir” and to your library.")
+        XCTAssertEqual(actions.toggle(noir), "Added to your library and to “Film Noir”.")
         await settle()
         XCTAssertEqual(library.items.count, 1)
         XCTAssertEqual(watchlists.watchlists[0].itemIDs, ["1"])
@@ -45,15 +45,15 @@ final class TitleActionsTests: XCTestCase {
         _ = makeList("Film Noir")
         let actions = actions()
         _ = actions.toggle(watchlists.watchlists[0])
-        XCTAssertEqual(actions.hint(for: watchlists.watchlists[0]), "Takes it off Film Noir.")
+        XCTAssertEqual(actions.hint(for: watchlists.watchlists[0]), "Takes it off “Film Noir”.")
         XCTAssertEqual(actions.toggle(watchlists.watchlists[0]),
-                       "Taken off Film Noir. It is still in your library.")
+                       "Taken off “Film Noir”. It is still in your library.")
         XCTAssertEqual(watchlists.watchlists[0].itemIDs, [])
         XCTAssertEqual(library.items.count, 1)
     }
 
     func test_newList_startsWithTheTitle() {
-        XCTAssertEqual(actions().createList(named: " Film Noir "), "Added to your library and to Film Noir.")
+        XCTAssertEqual(actions().createList(named: " Film Noir "), "Added to your library and to “Film Noir”.")
         XCTAssertEqual(watchlists.watchlists.map(\.name), ["Film Noir"])
         XCTAssertEqual(watchlists.watchlists[0].itemIDs, ["1"])
         XCTAssertEqual(library.items.count, 1)
@@ -80,11 +80,15 @@ final class TitleActionsTests: XCTestCase {
         _ = makeList("Rainy Sundays")
         _ = makeList("Westerns")
         let actions = actions()
+        _ = actions.addToLibrary()
+        XCTAssertEqual(actions.removalQuestion, "“Laura” will leave your library.")
         _ = actions.toggle(watchlists.watchlists[0])
+        XCTAssertEqual(actions.removalQuestion, "“Laura” will leave your library and “Film Noir”.")
         _ = actions.toggle(watchlists.watchlists[1])
         await settle()
-        XCTAssertEqual(actions.removalQuestion,
-                       "“Laura” will leave your library and Film Noir and Rainy Sundays.")
+        // Whether a comma comes before "and" depends on the region.
+        XCTAssertTrue(actions.removalQuestion.hasPrefix("“Laura” will leave your library, “Film Noir”"))
+        XCTAssertTrue(actions.removalQuestion.hasSuffix(" and “Rainy Sundays”."))
 
         _ = actions.removeFromLibrary()
         await settle()

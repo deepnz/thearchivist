@@ -91,7 +91,7 @@ struct AddTitlesView: View {
     private func header(count: Int) -> some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Add to \(list?.name ?? "")")
+                Text("Add to “\(list?.name ?? "")”")
                     .font(ArchiveTheme.titleFont(size: 44))
                     .foregroundColor(ArchiveTheme.textPrimary)
                     .lineLimit(1)

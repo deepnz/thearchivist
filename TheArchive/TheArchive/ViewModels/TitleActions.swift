@@ -28,12 +28,12 @@ struct TitleActions {
     func toggle(_ list: Watchlist) -> String {
         if isOn(list) {
             watchlists.take(title.id, off: list.id)
-            return "Taken off \(list.name). It is still in your library."
+            return "Taken off “\(list.name)”. It is still in your library."
         }
         let isNew = item == nil
         library.add(title)
         watchlists.add(title.id, to: list.id)
-        return isNew ? "Added to your library and to \(list.name)." : "Added to \(list.name)."
+        return isNew ? "Added to your library and to “\(list.name)”." : "Added to “\(list.name)”."
     }
 
     /// Makes a list with the title on it. Returns nil for a blank name.
@@ -41,7 +41,7 @@ struct TitleActions {
         guard let list = watchlists.createList(named: name, holding: [title.id]) else { return nil }
         let isNew = item == nil
         library.add(title)
-        return isNew ? "Added to your library and to \(list.name)." : "Added to \(list.name)."
+        return isNew ? "Added to your library and to “\(list.name)”." : "Added to “\(list.name)”."
     }
 
     func toggleWatched() -> String {
@@ -101,8 +101,8 @@ struct TitleActions {
 
     /// What choosing a list does.
     func hint(for list: Watchlist) -> String {
-        if isOn(list) { return "Takes it off \(list.name)." }
-        return item == nil ? "Adds it to \(list.name) and to your library." : "Adds it to \(list.name)."
+        if isOn(list) { return "Takes it off “\(list.name)”." }
+        return item == nil ? "Adds it to “\(list.name)” and to your library." : "Adds it to “\(list.name)”."
     }
 
     var newListHint: String {
@@ -112,9 +112,8 @@ struct TitleActions {
 
     /// Asks before removing, naming the lists the title would leave.
     var removalQuestion: String {
-        let names = watchlists.lists(containing: title.id).map(\.name)
-        guard !names.isEmpty else { return "“\(title.title)” will leave your library." }
-        return "“\(title.title)” will leave your library and \(names.formatted(.list(type: .and)))."
+        let places = ["your library"] + watchlists.lists(containing: title.id).map { "“\($0.name)”" }
+        return "“\(title.title)” will leave \(places.formatted(.list(type: .and)))."
     }
 }
 

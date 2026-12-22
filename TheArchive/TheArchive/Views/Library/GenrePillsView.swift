@@ -45,7 +45,7 @@ struct GenrePillsView: View {
             selected = value
         } label: {
             Text(label)
-                .font(ArchiveTheme.monoFont(size: 20))
+                .font(ArchiveTheme.captionFont())
                 .kerning(1)
                 .foregroundColor(isActive ? ArchiveTheme.accent : ArchiveTheme.textMuted)
                 .padding(.horizontal, 20)

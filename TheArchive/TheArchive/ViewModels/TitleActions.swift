@@ -37,11 +37,11 @@ struct TitleActions {
     }
 
     /// Makes a list with the title on it. Returns nil for a blank name.
-    func createList(named name: String) -> (list: Watchlist, message: String)? {
+    func createList(named name: String) -> String? {
         guard let list = watchlists.createList(named: name, holding: [title.id]) else { return nil }
         let isNew = item == nil
         library.add(title)
-        return (list, isNew ? "Added to your library and to \(list.name)." : "Added to \(list.name).")
+        return isNew ? "Added to your library and to \(list.name)." : "Added to \(list.name)."
     }
 
     func toggleWatched() -> String {

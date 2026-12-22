@@ -163,16 +163,15 @@ struct TitleView: View {
     }
 
     private func askForListName() {
-        prompt = TextPrompt(placeholder: "Name for the new list") { name in
-            guard let made = actions.createList(named: name) else { return }
-            report(made.message, at: .list(made.list.id))
-            // Onto the new row, once it is there.
-            DispatchQueue.main.async { focus = .list(made.list.id) }
-        }
+        // Focus comes back to New List, with the new row above it.
+        prompt = TextPrompt(placeholder: "Name for the new list", onDone: { name in
+            if let message = actions.createList(named: name) { report(message, at: .newList) }
+        })
     }
 
     private func askForGenre() {
-        prompt = TextPrompt(placeholder: "Name for the genre") { actions.add(genre: $0, known: predefinedGenres) }
+        prompt = TextPrompt(placeholder: "Name for the genre",
+                            onDone: { actions.add(genre: $0, known: predefinedGenres) })
     }
 
     private func tryAgain() {

@@ -26,11 +26,15 @@ nonisolated extension CatalogueTitle {
     /// Which season it is, such as "Season 3", when the store title says so.
     var season: String? { SeasonTitle(title, type: type).season }
 
-    /// One line under a poster: "FILM · 1957", or "SEASON 3 · 1967".
+    /// One line under a poster: "FILM · 1957", or "SEASON 3 · 1967". A season
+    /// with a longer name, such as "The Complete Series", takes the line to
+    /// itself, since a card has no room for more.
     var metadata: String {
-        let kind = season ?? (type == .film ? "Film" : "TV Show")
+        var kind = season ?? (type == .film ? "Film" : "TV Show")
+        if kind.hasPrefix("The ") { kind.removeFirst(4) }
         // The store has no date for a few titles, which decode as year 0.
-        return (year > 0 ? "\(kind) · \(yearText)" : kind).uppercased()
+        let hasRoom = year > 0 && kind.count <= "Season 10".count
+        return (hasRoom ? "\(kind) · \(yearText)" : kind).uppercased()
     }
 
     /// The same facts as a sentence, for VoiceOver.

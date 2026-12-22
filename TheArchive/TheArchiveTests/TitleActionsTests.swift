@@ -49,8 +49,7 @@ final class TitleActionsTests: XCTestCase {
     }
 
     func test_newList_startsWithTheTitle() {
-        let made = actions().createList(named: " Film Noir ")
-        XCTAssertEqual(made?.message, "Added to your library and to Film Noir.")
+        XCTAssertEqual(actions().createList(named: " Film Noir "), "Added to your library and to Film Noir.")
         XCTAssertEqual(watchlists.watchlists.map(\.name), ["Film Noir"])
         XCTAssertEqual(watchlists.watchlists[0].itemIDs, ["1"])
         XCTAssertEqual(library.items.count, 1)

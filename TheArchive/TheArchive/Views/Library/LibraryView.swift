@@ -265,19 +265,20 @@ struct LibraryView: View {
     }
 
     private func askForListName() {
-        prompt = TextPrompt(placeholder: "Name for the new list") { name in
+        var isMade = false
+        prompt = TextPrompt(placeholder: "Name for the new list", onDone: { name in
             guard let list = watchlistVM.createList(named: name) else { return }
             watchlistVM.selectedListID = list.id
-            // On to Add Titles, once the page shows the new list: an empty list
-            // is not much use to anyone.
-            DispatchQueue.main.async { focus = .emptyAction }
-        }
+            isMade = true
+        }, onClosed: {
+            // On to Add Titles: an empty list is not much use to anyone.
+            if isMade { focus = .emptyAction }
+        })
     }
 
     private func askForNewName(_ list: Watchlist) {
-        prompt = TextPrompt(placeholder: "Name for the list", text: list.name) {
-            watchlistVM.rename(list, to: $0)
-        }
+        prompt = TextPrompt(placeholder: "Name for the list", text: list.name,
+                            onDone: { watchlistVM.rename(list, to: $0) })
     }
 
     private func delete(_ list: Watchlist) {

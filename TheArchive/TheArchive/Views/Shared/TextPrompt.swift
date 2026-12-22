@@ -9,6 +9,9 @@ struct TextPrompt: Identifiable {
     /// What the field starts with, for changing a name.
     var text = ""
     let onDone: (String) -> Void
+    /// Runs when the keyboard has gone, whether or not it was answered. Focus
+    /// can move from here on, and not before: see `Coordinator.focusReturned`.
+    var onClosed: () -> Void = {}
 }
 
 extension View {
@@ -62,6 +65,7 @@ private struct TextPromptField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextFieldDelegate {
         var current: TextPrompt?
         var close: () -> Void = {}
+        private var onClosed: (() -> Void)?
 
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
             field.resignFirstResponder()
@@ -69,10 +73,22 @@ private struct TextPromptField: UIViewRepresentable {
         }
 
         func textFieldDidEndEditing(_ field: UITextField, reason: UITextField.DidEndEditingReason) {
-            let answered = current
+            guard let answered = current else { return }
             current = nil
             close()
-            if reason == .committed { answered?.onDone(field.text ?? "") }
+            onClosed = answered.onClosed
+            NotificationCenter.default.addObserver(self, selector: #selector(focusReturned),
+                                                   name: UIFocusSystem.didUpdateNotification, object: nil)
+            if reason == .committed { answered.onDone(field.text ?? "") }
+        }
+
+        /// The keyboard takes a moment to go, and tvOS then hands focus back to
+        /// the button that asked. Moving focus any sooner is undone by that.
+        @objc private func focusReturned() {
+            NotificationCenter.default.removeObserver(self, name: UIFocusSystem.didUpdateNotification, object: nil)
+            let action = onClosed
+            onClosed = nil
+            DispatchQueue.main.async { action?() }
         }
     }
 }

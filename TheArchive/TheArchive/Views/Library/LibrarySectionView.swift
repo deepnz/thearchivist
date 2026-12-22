@@ -151,7 +151,7 @@ struct LibrarySectionView: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(ArchiveTheme.monoFont(size: 20))
+                .font(ArchiveTheme.captionFont())
                 .foregroundColor(tint)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
@@ -178,7 +178,7 @@ struct LibrarySectionView: View {
                 Image(systemName: "arrow.up.arrow.down")
                     .font(.system(size: 18))
                 Text(sortLabel)
-                    .font(ArchiveTheme.monoFont(size: 20))
+                    .font(ArchiveTheme.captionFont())
                     .kerning(2)
             }
             .foregroundColor(ArchiveTheme.textMuted)

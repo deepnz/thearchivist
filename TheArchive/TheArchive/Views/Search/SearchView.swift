@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Search, on the system's own search screen: the keyboard along the top, and
 /// what it finds underneath, refreshed as you type.
@@ -43,7 +44,7 @@ struct SearchView: View {
                             prompt: "Films and TV shows")
                 .onSubmit(of: .search) { searchVM.searchNow() }
         }
-        .fullScreenCover(item: $openTitle) { title in
+        .fullScreenCover(item: $openTitle, onDismiss: SearchKeyboard.show) { title in
             TitleView(title: title, origin: .search(listID: searchVM.targetListID))
         }
     }
@@ -232,6 +233,32 @@ struct SearchView: View {
         case .idle:
             EmptyView()
         }
+    }
+}
+
+/// The letters above the results.
+///
+/// Naming a new list on a title's page takes the keyboard away from the search
+/// field, and the field does not ask for it back: the letters were still gone
+/// after returning to the results.
+@MainActor
+private enum SearchKeyboard {
+    static func show() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let bar = scenes.lazy.compactMap(\.keyWindow?.searchBar).first, !bar.isEditing else { return }
+        bar.becomeFirstResponder()
+    }
+}
+
+private extension UIView {
+    /// The first search bar in this view.
+    var searchBar: UISearchBar? {
+        (self as? UISearchBar) ?? subviews.lazy.compactMap(\.searchBar).first
+    }
+
+    /// Whether this view, or one inside it, has the keyboard.
+    var isEditing: Bool {
+        isFirstResponder || subviews.contains(where: \.isEditing)
     }
 }
 

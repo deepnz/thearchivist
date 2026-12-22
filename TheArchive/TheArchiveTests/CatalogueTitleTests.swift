@@ -41,6 +41,8 @@ final class CatalogueTitleTests: XCTestCase {
                        "SEASON 3 · 1967")
         XCTAssertEqual(iTunesResult.sample(title: "Batman", year: 1966, type: .series).metadata, "TV SHOW · 1966")
         XCTAssertEqual(iTunesResult.sample(year: 0).metadata, "FILM")
+        XCTAssertEqual(iTunesResult.sample(title: "Friends, The Complete Series", year: 2019, type: .series).metadata,
+                       "COMPLETE SERIES")
     }
 
     func test_length() {

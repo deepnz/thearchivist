@@ -83,6 +83,7 @@ struct PosterCardView: View {
                     .font(ArchiveTheme.monoFont(size: 20))
                     .foregroundColor(ArchiveTheme.textPrimary.opacity(0.7))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 10)

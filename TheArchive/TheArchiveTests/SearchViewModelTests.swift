@@ -88,7 +88,7 @@ final class SearchViewModelTests: XCTestCase {
         await type("lau")
         await clock.advance(by: 0.6)
         await type("laura")
-        await clock.advance(by: 0.6)
+        await clock.advance(by: 0.7)
         XCTAssertEqual(rows, [["1"]])
         await clock.advance(by: 10)
         XCTAssertEqual(rows, [["1"]])
@@ -231,6 +231,44 @@ final class SearchViewModelTests: XCTestCase {
                 XCTAssertLessThanOrEqual(inMinute.count, service.limit)
             }
         }
+    }
+
+    /// The results for the whole text follow soon after its last letter, at any
+    /// speed, also for the third title in a row.
+    func test_typingTitlesInARow_neverWaitsForTheLimit() async {
+        // Nothing seen before, so that every search takes a request to each service.
+        search.answer = { [search] query, _, _ in search.page([(query, query, .film)]) }
+        for gap in [0.4, 1, 2, 3] {
+            vm = SearchViewModel(services: search.services, now: { [clock] in clock.now },
+                                 sleep: { [clock] in try await clock.sleep($0) })
+            for title in ["the godfather", "good will hunting", "the lord of the rings"] {
+                for end in title.indices {
+                    await clock.advance(by: gap)
+                    await type(String(title[...end]))
+                }
+                var waited = 0.0
+                while vm.isSearching, waited < 30 {
+                    await clock.advance(by: 0.5)
+                    waited += 0.5
+                }
+                XCTAssertLessThanOrEqual(waited, 4, "\(title), at \(gap) s a letter")
+                XCTAssertEqual(rows, [[title]])
+            }
+        }
+    }
+
+    /// The next letter mostly finds the same titles again.
+    func test_titlesSeenBefore_areNotLookedUpAgain() async {
+        search.answer = { [search] query, _, _ in
+            search.page(query == "gild" ? [("1", "Gilda", .film), ("2", "The Gilded Age", .series)]
+                                        : [("1", "Gilda", .film), ("3", "Gilda Live", .film)])
+        }
+        await type("gild")
+        await clock.advance(by: 1)
+        await type("gilda")
+        await clock.advance(by: 1)
+        XCTAssertEqual(rows, [["1", "3"]])
+        XCTAssertEqual(search.lookUps, [["1", "2"], ["3"]])
     }
 
     // MARK: - Details

@@ -1,11 +1,7 @@
 import Foundation
 
-/// Decides how long to wait before asking the services behind search.
-///
-/// Search runs as you type, and both services limit how often they can be
-/// asked. Spelling out two or three titles on a remote would pass that at one
-/// search per letter, so the pause after a letter grows with use, and typing
-/// stops short of the limits to leave room for what someone asks for outright.
+/// Decides how long to wait before asking the services behind search, which
+/// both limit how often they can be asked.
 nonisolated struct SearchPacer {
 
     enum Service: CaseIterable {
@@ -25,9 +21,6 @@ nonisolated struct SearchPacer {
 
     /// The time the limits apply to.
     static let window: TimeInterval = 60
-    /// The part of each limit that typing leaves for the keyboard's Search key,
-    /// Try Again and the next page of a row.
-    static let reserve = 4
 
     private var sent: [Service: [Date]] = [:]
 
@@ -46,13 +39,19 @@ nonisolated struct SearchPacer {
     }
 
     /// The wait before searching for text that may still be growing.
+    ///
+    /// It grows from 0.6 seconds to 4 as either limit is used up. Results keep
+    /// up with the first letters of a title, and near the limit only the text
+    /// someone stops at is searched for. If the pause stayed short, typing at two
+    /// seconds a letter would reach the limit during the second title, and its
+    /// results would come 20 seconds late.
     func delayWhileTyping(_ text: String, at now: Date) -> TimeInterval {
+        let used = Service.allCases.map { Double(recent($0, at: now).count) / Double($0.limit) }.max() ?? 0
+        let pause = 0.6 + 3.4 * used * used * used
         // One letter, or an article, matches half the store and is nearly always
-        // followed by more, so it waits longest.
+        // followed by more.
         let isBarelyStarted = text.count < 2 || ["an", "the"].contains(text.lowercased())
-        let isBusy = Service.allCases.contains { recent($0, at: now).count >= $0.limit / 2 }
-        let pause: TimeInterval = isBarelyStarted ? 1.5 : (isBusy ? 1.2 : 0.6)
-        return Service.allCases.map { delay(before: $0, at: now, leaving: Self.reserve) }.reduce(pause, max)
+        return isBarelyStarted ? max(pause, 1.5) : pause
     }
 
     private func recent(_ service: Service, at now: Date) -> [Date] {

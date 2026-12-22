@@ -56,12 +56,12 @@ CI runs them on an Apple TV simulator for every pull request
 
 ## Architecture
 
-MVVM, about 5,100 lines of Swift across 36 files. SwiftUI throughout, with no
+MVVM, about 5,400 lines of Swift across 38 files. SwiftUI throughout, with no
 third-party dependencies.
 
 ```
 TheArchive/TheArchive/
-├── Models/          LibraryItem, Watchlist, iTunesResult
+├── Models/          LibraryItem, Watchlist, iTunesResult, genres
 ├── ViewModels/      Library, Search, Watchlist, what a title's page can do
 ├── Services/        CloudKit, save queue, CheapCharts, iTunes Lookup, storefront, poster images, event log
 ├── Views/           Library, Search, a title's page, Watchlists, shared poster image and keyboard prompt
@@ -78,9 +78,10 @@ connection returns, as long as the app is still open.
 **Network.** Title search goes to CheapCharts, which returns iTunes store IDs; the
 iTunes Search API stopped returning catalogue video in September 2026 (see
 `CheapChartsService`). Everything after that is Apple's: iTunes Lookup for the stored
-metadata, Apple's image CDN for poster artwork, and `tv.apple.com` deep links for
-playback. Search terms are the only thing sent outside Apple. Search runs as you type, so
-`SearchPacer` keeps it inside what both services allow in a minute.
+metadata and a title's description, Apple's image CDN for poster artwork, and
+`tv.apple.com` deep links for playback. Search terms are the only thing sent outside
+Apple. Search runs as you type, so `SearchPacer` keeps it inside what both services
+allow in a minute.
 
 **Images.** Posters are downsampled to the size they are drawn at and kept in a memory
 cache, with the downloaded artwork in a disk cache under Caches

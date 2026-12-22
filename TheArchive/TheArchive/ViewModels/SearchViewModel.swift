@@ -82,7 +82,8 @@ final class SearchViewModel: ObservableObject {
 
     /// Answers so far, so deleting a letter brings back the last one at once.
     private var answers: [String: SearchResults] = [:]
-    private var details: [String: iTunesResult] = [:]
+    /// Titles looked up so far. The next letter finds many of the same ones.
+    private var known: [String: iTunesResult] = [:]
 
     /// The clock can be replaced for tests.
     init(services: TitleSearch,
@@ -146,7 +147,7 @@ final class SearchViewModel: ObservableObject {
             isWaiting = false
             let answer = try await results(for: text)
             guard !Task.isCancelled else { return }
-            if answers.count >= 60 { answers = [:] }
+            if answers.count >= 60 { (answers, known) = ([:], [:]) }
             answers[key] = answer
             search = nil
             show(answer)
@@ -228,9 +229,7 @@ final class SearchViewModel: ObservableObject {
     }
 
     private func lookUp(_ candidates: [CheapChartsService.Candidate]) async throws -> [iTunesResult] {
-        guard !candidates.isEmpty else { return [] }
-        try await waitForRoom(at: .apple)
-        let titles = try await services.lookUp(candidates.map(\.storeID))
+        let titles = try await lookUp(candidates.map(\.storeID))
 
         // The store gives some titles no date, or one years ahead: the Star
         // Wars trilogy is out in 2030. CheapCharts has a real year for those.
@@ -245,19 +244,23 @@ final class SearchViewModel: ObservableObject {
         }
     }
 
+    /// What the store says about titles, in one request for those not seen yet.
+    private func lookUp(_ ids: [String], leaving reserve: Int = 0) async throws -> [iTunesResult] {
+        let unseen = ids.filter { known[$0] == nil }
+        if !unseen.isEmpty {
+            try await waitForRoom(at: .apple, leaving: reserve)
+            for title in try await services.lookUp(unseen) { known[title.id] = title }
+        }
+        try Task.checkCancellation()
+        return ids.compactMap { known[$0] }
+    }
+
     /// What the store says about a title in the library, which keeps only what
     /// it takes to list it. Nil if that cannot be had: the title's page does
     /// without.
     func details(of id: String) async -> iTunesResult? {
-        if let known = details[id] { return known }
-        do {
-            // Searches go first.
-            try await waitForRoom(at: .apple, leaving: 2 * SearchPacer.reserve)
-            details[id] = try await services.lookUp([id]).first
-            return details[id]
-        } catch {
-            return nil
-        }
+        // Searches go first, so this leaves them nearly half the limit.
+        try? await lookUp([id], leaving: 8).first
     }
 
     // MARK: - Longer rows

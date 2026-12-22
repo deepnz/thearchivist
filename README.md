@@ -3,7 +3,7 @@
 A private catalogue for the films and television you care about, built for Apple TV.
 
 Search the iTunes catalogue, add a title, and it takes its place in your collection
-with a catalogue number of its own — `MV-0001` for films, `SV-0001` for series. Tag it
+with a catalogue number of its own — `MV-0001` for films, `SV-0001` for TV shows. Tag it
 by genre, mark it watched, file it into as many watchlists as you like, and open it
 straight in the Apple TV app when you want to watch it.
 
@@ -73,8 +73,9 @@ tag and don't clobber a newer write.
 service.
 
 **Focus.** tvOS is driven by a remote, so focus order is deliberate throughout rather
-than left to the default traversal — moving down from the tab bar lands on the type
-filter, rows are entered at their leading item, and section jumps are explicit.
+than left to the default traversal — moving down from the tab bar or across from the
+sidebar lands on the posters, the sidebar and the genre row are entered at the active
+choice, and section jumps are explicit.
 
 ## Design
 

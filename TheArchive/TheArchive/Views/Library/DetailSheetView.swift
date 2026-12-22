@@ -17,6 +17,7 @@ struct DetailSheetView: View {
     @State private var showRemoveConfirm = false
     @State private var showOpenError = false
     @State private var customGenreInput = ""
+    @FocusState private var customGenreFocused: Bool
 
     init(item: LibraryItem) {
         self.item = item
@@ -44,7 +45,7 @@ struct DetailSheetView: View {
 
                     VStack(alignment: .leading, spacing: 14) {
                         factRow("TYPE", currentItem.type == .film ? "Motion Picture"
-                                                                 : "Television Series")
+                                                                 : "TV Show")
                         factRow("YEAR", currentItem.yearText)
                         factRow("STATUS", currentItem.watched ? "Watched" : "Unwatched")
                         factRow("ADDED", currentItem.dateAdded
@@ -63,7 +64,7 @@ struct DetailSheetView: View {
                         BarbershopStripe()
                         HStack(spacing: 10) {
                             Text("▶")
-                                .font(.system(size: 11))
+                                .font(.system(size: 14))
                                 .foregroundColor(ArchiveTheme.accent2)
                             Text(currentItem.catalogID)
                                 .font(ArchiveTheme.monoFont(size: 18))
@@ -104,12 +105,12 @@ struct DetailSheetView: View {
                         PerforationStrip()
                         HStack(spacing: 10) {
                             Text("THE ARCHIVIST")
-                                .font(ArchiveTheme.monoFont(size: 13))
+                                .font(ArchiveTheme.monoFont(size: 18))
                                 .foregroundColor(ArchiveTheme.textMuted)
                                 .kerning(4)
                             Spacer()
                             Text(currentItem.catalogID)
-                                .font(ArchiveTheme.monoFont(size: 13))
+                                .font(ArchiveTheme.monoFont(size: 18))
                                 .foregroundColor(ArchiveTheme.textMuted)
                                 .kerning(3)
                         }
@@ -159,7 +160,10 @@ struct DetailSheetView: View {
                     .background(ArchiveTheme.accent)
                     .cornerRadius(6)
             }
-            .buttonStyle(.plain)
+            // These three used `.plain`, whose tvOS focus effect is too faint
+            // to tell which action is focused. A cream ring reads on the gold
+            // fill, where the usual gold ring would vanish.
+            .buttonStyle(ArchiveFocusButtonStyle(ring: ArchiveTheme.textPrimary, cornerRadius: 6))
             .accessibilityLabel("Open \(currentItem.title) in Apple TV")
 
             Button {
@@ -178,7 +182,10 @@ struct DetailSheetView: View {
                     )
                     .cornerRadius(6)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ArchiveFocusButtonStyle(ring: currentItem.watched
+                                                 ? ArchiveTheme.textPrimary
+                                                 : ArchiveTheme.accent,
+                                                 cornerRadius: 6))
 
             // Muted archival crimson rather than the system destructive red,
             // which is far too bright against the sepia palette.
@@ -195,7 +202,7 @@ struct DetailSheetView: View {
                             .strokeBorder(ArchiveTheme.accent2.opacity(0.8), lineWidth: 1)
                     )
             }
-                .buttonStyle(.plain)
+                .buttonStyle(ArchiveFocusButtonStyle(cornerRadius: 6))
                 .accessibilityLabel("Remove \(currentItem.title) from library")
 
                 Spacer(minLength: 0)
@@ -209,7 +216,7 @@ struct DetailSheetView: View {
     private func factRow(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label)
-                .font(ArchiveTheme.monoFont(size: 14))
+                .font(ArchiveTheme.monoFont(size: 18))
                 .foregroundColor(ArchiveTheme.textMuted)
                 .kerning(3)
             Text(value)
@@ -238,7 +245,7 @@ struct DetailSheetView: View {
             VStack(alignment: .leading, spacing: 12) {
                 sectionLabel("GENRES")
 
-                FlowLayout(spacing: 8) {
+                FlowLayout(spacing: 12) {
                     let allGenres = predefinedGenres
                         + currentItem.genres.filter { !predefinedGenres.contains($0) }
                     ForEach(allGenres, id: \.self) { genre in
@@ -246,9 +253,15 @@ struct DetailSheetView: View {
                     }
                 }
 
+                // The system's own field. tvOS keeps its capsule even with
+                // .plain, so a box around it showed as two nested frames. Only
+                // the text colour changes, to stay readable when focus turns
+                // the capsule white.
                 TextField("Custom genre…", text: $customGenreInput)
-                    .font(ArchiveTheme.monoFont(size: 18))
-                    .foregroundColor(ArchiveTheme.textPrimary)
+                    .font(ArchiveTheme.monoFont(size: 20))
+                    .foregroundColor(customGenreFocused ? .black : ArchiveTheme.textPrimary)
+                    .tint(ArchiveTheme.accent)
+                    .focused($customGenreFocused)
                     .onSubmit { addCustomGenre() }
                     .frame(maxWidth: 420)
             }
@@ -260,11 +273,11 @@ struct DetailSheetView: View {
                 sectionLabel("WATCHLISTS")
 
                 if watchlistVM.watchlists.isEmpty {
-                    Text("No lists yet — create one in the Watchlists tab")
+                    Text("No lists yet — create one with New List in your Library")
                         .font(ArchiveTheme.monoFont(size: 18))
                         .foregroundColor(ArchiveTheme.textMuted)
                 } else {
-                    FlowLayout(spacing: 8) {
+                    FlowLayout(spacing: 12) {
                         ForEach(watchlistVM.watchlists) { list in
                             watchlistChip(list)
                         }
@@ -278,41 +291,54 @@ struct DetailSheetView: View {
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
-            .font(ArchiveTheme.monoFont(size: 16))
+            .font(ArchiveTheme.monoFont(size: 18))
             .foregroundColor(ArchiveTheme.textMuted)
             .kerning(3)
     }
 
+    // The chips were plain `Button(title)` with styling applied outside the
+    // button. tvOS then drew its default bordered platter inside that styling
+    // and turned it bright white on focus, the clash the Library already fixed
+    // for its pills. The styling now lives in the label and focus uses the
+    // app's gold ring, so the chips match the genre pills on the Library tab.
     private func genreChip(_ genre: String) -> some View {
         let isSelected = currentItem.genres.contains(genre)
-        return Button(genre) { toggleGenre(genre) }
-            .font(ArchiveTheme.monoFont(size: 17))
-            .foregroundColor(isSelected ? ArchiveTheme.accent : ArchiveTheme.textMuted)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 3)
-                    .stroke(isSelected ? ArchiveTheme.accent.opacity(0.6) : ArchiveTheme.border, lineWidth: 1)
-                    .background(isSelected ? ArchiveTheme.accent.opacity(0.1) : Color.clear)
-            )
-            .accessibilityLabel("\(genre), \(isSelected ? "selected" : "unselected")")
-            .accessibilityAddTraits(.isToggle)
+        return Button { toggleGenre(genre) } label: {
+            chipLabel(genre,
+                      tint: isSelected ? ArchiveTheme.accent : nil)
+        }
+        .buttonStyle(ArchiveFocusButtonStyle(cornerRadius: 3))
+        .accessibilityLabel("\(genre), \(isSelected ? "selected" : "unselected")")
+        .accessibilityAddTraits(.isToggle)
     }
 
     private func watchlistChip(_ list: Watchlist) -> some View {
         let isIn = list.itemIDs.contains(currentItem.iTunesID)
-        return Button(list.name) { toggleWatchlist(list) }
-            .font(ArchiveTheme.monoFont(size: 17))
-            .foregroundColor(isIn ? ArchiveTheme.accent2 : ArchiveTheme.textMuted)
+        return Button { toggleWatchlist(list) } label: {
+            chipLabel(list.name,
+                      tint: isIn ? ArchiveTheme.accent2 : nil)
+        }
+        .buttonStyle(ArchiveFocusButtonStyle(cornerRadius: 3))
+        .accessibilityLabel("\(list.name), \(isIn ? "in list" : "not in list")")
+        .accessibilityAddTraits(.isToggle)
+    }
+
+    /// A toggle chip. `tint` is the "on" colour; nil draws the chip as off.
+    private func chipLabel(_ title: String, tint: Color?) -> some View {
+        Text(title)
+            .font(ArchiveTheme.monoFont(size: 19))
+            .foregroundColor(tint ?? ArchiveTheme.textMuted)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 3)
-                    .stroke(isIn ? ArchiveTheme.accent2.opacity(0.6) : ArchiveTheme.border, lineWidth: 1)
-                    .background(isIn ? ArchiveTheme.accent2.opacity(0.08) : Color.clear)
+                    .fill((tint ?? .clear).opacity(0.1))
             )
-            .accessibilityLabel("\(list.name), \(isIn ? "in list" : "not in list")")
-            .accessibilityAddTraits(.isToggle)
+            .overlay(
+                RoundedRectangle(cornerRadius: 3)
+                    .strokeBorder((tint ?? ArchiveTheme.border).opacity(tint == nil ? 1 : 0.6),
+                                  lineWidth: 1)
+            )
     }
 
     // MARK: - Actions

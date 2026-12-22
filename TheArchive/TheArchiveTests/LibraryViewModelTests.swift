@@ -59,4 +59,56 @@ final class LibraryViewModelTests: XCTestCase {
         XCTAssertTrue(pills.contains("Crime"))
         XCTAssertEqual(pills, pills.sorted()) // alphabetical
     }
+
+    /// SwiftUI redraws a poster only when its title compares unequal.
+    @MainActor
+    func test_item_differsOnceWatched() {
+        let item = makeItem(title: "Inception", year: 2010, type: MediaType.film)
+        var watched = item
+        watched.watched = true
+        XCTAssertNotEqual(item, watched)
+    }
+
+    /// A watchlist can hold an ID whose title has since left the library.
+    func test_scope_returnsOnlyTheListsTitles() {
+        let laura = makeItem(title: "Laura", year: 1944, type: MediaType.film)
+        let gilda = makeItem(title: "Gilda", year: 1946, type: MediaType.film)
+        let list = Watchlist(id: "w1", name: "Noir", itemIDs: [gilda.iTunesID, "gone"])
+        XCTAssertEqual(LibraryViewModel.scope([laura, gilda], to: list).map(\.title), ["Gilda"])
+    }
+
+    /// The type picks a section of the library. A watchlist shows its films
+    /// and series together, whichever section was showing before it.
+    @MainActor
+    func test_page_typeNarrowsTheLibraryButNotAList() {
+        let vm = LibraryViewModel()
+        let laura = makeItem(title: "Laura", year: 1944, type: MediaType.film, genres: ["Mystery"])
+        let gilda = makeItem(title: "Gilda", year: 1946, type: MediaType.film, genres: ["Drama"])
+        let peaks = makeItem(title: "Twin Peaks", year: 1990, type: MediaType.series, genres: ["Crime"])
+        vm.items = [laura, gilda, peaks]
+        vm.typeFilter = .series
+        let list = Watchlist(id: "w1", name: "Weekend", itemIDs: [peaks.iTunesID, gilda.iTunesID])
+
+        XCTAssertEqual(vm.page(for: nil, genre: nil).titles.map(\.title), ["Twin Peaks"])
+        XCTAssertEqual(vm.page(for: list, genre: nil).titles.map(\.title), ["Gilda", "Twin Peaks"])
+        XCTAssertEqual(vm.page(for: list, genre: nil).genres, ["Crime", "Drama"])
+    }
+
+    /// A chosen genre can be missing from the next section. Applying it there
+    /// would empty the grid with no pill to clear it.
+    @MainActor
+    func test_page_ignoresGenreTheSectionLacks() {
+        let vm = LibraryViewModel()
+        vm.items = [
+            makeItem(title: "Laura", year: 1944, type: MediaType.film, genres: ["Mystery"]),
+            makeItem(title: "Twin Peaks", year: 1990, type: MediaType.series, genres: ["Crime"]),
+        ]
+
+        XCTAssertEqual(vm.page(for: nil, genre: "Mystery").titles.map(\.title), ["Laura"])
+        XCTAssertEqual(vm.page(for: nil, genre: "Mystery").genre, "Mystery")
+
+        vm.typeFilter = .series
+        XCTAssertEqual(vm.page(for: nil, genre: "Mystery").titles.map(\.title), ["Twin Peaks"])
+        XCTAssertNil(vm.page(for: nil, genre: "Mystery").genre)
+    }
 }

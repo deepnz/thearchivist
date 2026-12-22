@@ -103,9 +103,9 @@ struct SearchView: View {
             VStack(spacing: 12) {
                 Text(targetList.map { "Find a title to add to \($0.name)." }
                      ?? "Films and TV shows appear as you type.")
-                // Typing is the slow part of a search on a TV, and nothing on
-                // the screen says that it can be skipped.
-                Text("Or hold the microphone button on the remote and say a title.")
+                // Typing is the slow part of a search on a TV, and nothing else
+                // on the screen says that it can be skipped.
+                Text("To say a title instead of typing it, hold the microphone button on the remote.")
             }
             .font(ArchiveTheme.calloutFont())
             .foregroundColor(ArchiveTheme.textMuted)

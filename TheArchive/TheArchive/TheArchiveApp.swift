@@ -42,9 +42,7 @@ struct TheArchiveApp: App {
                     .tabItem { Label("Search Apple TV", systemImage: "magnifyingglass") }
                     .tag(TabTag.search)
             }
-            // Search opens with focus on its tab, where Back leaves the app.
-            // Someone who came from a watchlist expects to go back there.
-            .onExitCommand(perform: searchVM.targetListID == nil ? nil : returnFromSearch)
+            .onExitCommand(perform: backFromSearchTab)
             .onAppear {
                 #if DEBUG && targetEnvironment(simulator)
                 if let tab = UIPreviewFlags.requestedTab {
@@ -105,6 +103,13 @@ struct TheArchiveApp: App {
     private func openSearch(for list: Watchlist?) {
         searchVM.targetListID = list?.id
         selectedTab = TabTag.search
+    }
+
+    /// What Back does on the tab bar. Search opens with focus on its tab, where
+    /// Back would leave the app, and someone who came from a watchlist expects
+    /// to go back there.
+    private var backFromSearchTab: (() -> Void)? {
+        searchVM.targetListID == nil ? nil : { returnFromSearch() }
     }
 
     /// Goes back to the watchlist that Search was opened for.

@@ -1,13 +1,37 @@
 import Foundation
 
-struct iTunesSearchResponse: Decodable {
+// Nonisolated so the responses can be decoded anywhere: under the target's
+// default main-actor isolation their Decodable conformances were usable only
+// on the main actor.
+nonisolated struct iTunesSearchResponse: Decodable {
     let results: [iTunesResult]
+
+    private enum CodingKeys: String, CodingKey { case results }
+    /// Decodes from any record, to step over one that is not a usable title.
+    private struct Skipped: Decodable {}
+
+    /// Leaves out a record that cannot be used, rather than losing every other
+    /// result in the reply with it.
+    init(from decoder: Decoder) throws {
+        var records = try decoder.container(keyedBy: CodingKeys.self)
+            .nestedUnkeyedContainer(forKey: .results)
+        var results: [iTunesResult] = []
+        while !records.isAtEnd {
+            if let result = try? records.decode(iTunesResult.self) {
+                results.append(result)
+            } else {
+                _ = try records.decode(Skipped.self)
+            }
+        }
+        self.results = results
+    }
 }
 
-struct iTunesResult: Identifiable, Decodable {
+/// A title in Apple's store, as search shows it before it is in the library.
+nonisolated struct iTunesResult: CatalogueTitle, Identifiable, Hashable {
     let id: String           // derived from trackId or collectionId
     let title: String
-    let year: Int
+    var year: Int
     let type: MediaType
     let artworkURL: String   // 600x900bb substituted
 
@@ -15,14 +39,57 @@ struct iTunesResult: Identifiable, Decodable {
     /// the starting tag on add; the user is free to change it.
     let genre: String?
 
-    /// Year as a bare 4-digit string, for use in `Text`.
-    /// See `LibraryItem.yearText` for why this is needed.
-    var yearText: String { String(year) }
+    // What helps tell two results apart before adding one. Shown on the title
+    // page and not stored.
+    var synopsis: String? = nil
+    /// The age rating, such as "PG-13" or "TV-MA".
+    var rating: String? = nil
+    /// A film's running time.
+    var minutes: Int? = nil
+    /// How many episodes a season has.
+    var episodes: Int? = nil
+
+    /// The tags it gets when it is added.
+    var tags: [String] { genre.map { Genre.tags(from: [$0]) } ?? [] }
+
+    /// Running time or episode count, such as "2 h 6 min" or "10 episodes".
+    var length: String? {
+        if let episodes, type == .series {
+            return episodes == 1 ? "1 episode" : "\(episodes) episodes"
+        }
+        guard let minutes, minutes > 0 else { return nil }
+        let (hours, rest) = minutes.quotientAndRemainder(dividingBy: 60)
+        if hours == 0 { return "\(rest) min" }
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    }
+
+    /// The release year, or 0 when the record has no usable date.
+    ///
+    /// Read from the leading digits rather than by parsing the timestamp. The
+    /// parse took the year in the device's time zone, so a release dated
+    /// "2000-01-01T00:00:00Z" showed as 1999 anywhere west of Greenwich. The
+    /// store writes a calendar date as a UTC timestamp, so the date as written
+    /// is the one to keep. It also saves building an ISO8601DateFormatter for
+    /// every record decoded.
+    static func year(fromReleaseDate date: String) -> Int {
+        let digits = date.prefix(4)
+        guard digits.count == 4,
+              digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let year = Int(digits)
+        else { return 0 }
+        return year
+    }
+}
+
+// In an extension, so the struct keeps its memberwise initialiser.
+nonisolated extension iTunesResult: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case trackId, collectionId, trackName, collectionName
         case releaseDate, wrapperType, kind, collectionType
         case artworkUrl100, primaryGenreName
+        case longDescription, shortDescription, contentAdvisoryRating
+        case trackTimeMillis, trackCount
     }
 
     init(from decoder: Decoder) throws {
@@ -61,10 +128,10 @@ struct iTunesResult: Identifiable, Decodable {
             id = "\(trackId)"
             title = trackName ?? collectionName ?? ""
         } else if let collectionId {
-            // A collection that is not flagged as a TV season: a film bundle or
-            // a complete-series listing. Both behave as a series here, being
-            // several works under one store ID.
-            type = .series
+            // A collection that is not a TV season. "Movie Bundle" marks a set
+            // of films, such as "Batman 4 Film Collection", which was filed
+            // under TV shows. Anything else is a complete-series listing.
+            type = collectionType == "Movie Bundle" ? .film : .series
             id = "\(collectionId)"
             title = collectionName ?? trackName ?? ""
         } else {
@@ -78,13 +145,8 @@ struct iTunesResult: Identifiable, Decodable {
                 forKey: .trackName, in: c, debugDescription: "Record has no title")
         }
 
-        // Year from releaseDate
-        let releaseDateString = try c.decodeIfPresent(String.self, forKey: .releaseDate) ?? ""
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        let date = formatter.date(from: releaseDateString)
-        let calendar = Calendar.current
-        year = date.map { calendar.component(.year, from: $0) } ?? 0
+        let releaseDate = try c.decodeIfPresent(String.self, forKey: .releaseDate) ?? ""
+        year = Self.year(fromReleaseDate: releaseDate)
 
         genre = try c.decodeIfPresent(String.self, forKey: .primaryGenreName)
 
@@ -93,5 +155,22 @@ struct iTunesResult: Identifiable, Decodable {
         artworkURL = rawArtwork
             .replacingOccurrences(of: "100x100bb", with: "600x900bb")
             .replacingOccurrences(of: "100x100", with: "600x900")
+
+        // None of these is worth losing the title over, so one that does not
+        // decode counts as missing.
+        func text(_ key: CodingKeys) -> String? {
+            guard let value = try? c.decodeIfPresent(String.self, forKey: key) else { return nil }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        func number(_ key: CodingKeys) -> Int? {
+            guard let value = try? c.decodeIfPresent(Int.self, forKey: key) else { return nil }
+            return value > 0 ? value : nil
+        }
+        synopsis = text(.longDescription) ?? text(.shortDescription)
+        rating = text(.contentAdvisoryRating)
+        minutes = number(.trackTimeMillis).map { Int((Double($0) / 60_000).rounded()) }
+        // On a film bundle this counts the films in it.
+        episodes = type == .series ? number(.trackCount) : nil
     }
 }

@@ -76,8 +76,59 @@ final class iTunesLookupServiceTests: XCTestCase {
         XCTAssertEqual(results[0].title, "Game of Thrones, Season 1")
     }
 
-    /// A complete-series or film bundle: a collection that is not a TV season.
-    func test_parse_bundleTreatedAsSeries() throws {
+    /// A set of films is several films, not a TV show, which is where it was
+    /// filed.
+    func test_parse_filmBundleIsAFilm() throws {
+        let json = """
+        {"results":[{
+          "wrapperType":"collection","collectionType":"Movie Bundle",
+          "collectionId":885658599,"collectionName":"Batman 4 Film Collection",
+          "trackCount":4,"contentAdvisoryRating":"",
+          "releaseDate":"2014-06-10T07:00:00Z","primaryGenreName":"Action & Adventure",
+          "artworkUrl100":"https://example.com/100x100bb.jpg"
+        }]}
+        """.data(using: .utf8)!
+
+        let bundle = try iTunesLookupService.parse(json)[0]
+        XCTAssertEqual(bundle.type, .film)
+        XCTAssertEqual(bundle.id, "885658599")
+        XCTAssertNil(bundle.episodes, "four films, not four episodes")
+        XCTAssertNil(bundle.rating)
+    }
+
+    func test_parse_readsWhatTheTitlePageShows() throws {
+        let json = """
+        {"results":[
+          {"kind":"feature-movie","trackId":1,"trackName":"Good Will Hunting",
+           "trackTimeMillis":7580000,"contentAdvisoryRating":"R",
+           "longDescription":" A janitor at MIT solves a problem. "},
+          {"collectionType":"TV Season","collectionId":2,"collectionName":"Lost, Season 1",
+           "trackCount":25,"contentAdvisoryRating":"TV-14","longDescription":""}
+        ]}
+        """.data(using: .utf8)!
+
+        let results = try iTunesLookupService.parse(json)
+        XCTAssertEqual(results[0].synopsis, "A janitor at MIT solves a problem.")
+        XCTAssertEqual(results[0].rating, "R")
+        XCTAssertEqual(results[0].length, "2 h 6 min")
+        XCTAssertNil(results[1].synopsis)
+        XCTAssertEqual(results[1].length, "25 episodes")
+    }
+
+    /// One unusable record used to lose every other result in the reply.
+    func test_parse_skipsARecordItCannotUse() throws {
+        let json = """
+        {"results":[
+          {"kind":"feature-movie","trackId":1,"trackName":"Laura"},
+          {"wrapperType":"artist","artistName":"Otto Preminger"},
+          {"kind":"feature-movie","trackId":2,"trackName":"Gilda"}
+        ]}
+        """.data(using: .utf8)!
+        XCTAssertEqual(try iTunesLookupService.parse(json).map(\.title), ["Laura", "Gilda"])
+    }
+
+    /// A complete-series listing: a collection that is not a TV season.
+    func test_parse_completeSeriesIsASeries() throws {
         let json = """
         {"results":[{
           "wrapperType":"collection","kind":null,"collectionType":null,

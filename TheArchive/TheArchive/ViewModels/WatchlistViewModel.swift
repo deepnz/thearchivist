@@ -14,71 +14,118 @@ final class WatchlistViewModel: ObservableObject {
     /// keeps its own genre for when you go back to it.
     @Published var selectedGenre: String? = nil
 
+    /// Lists whose latest change has not reached the store.
+    @Published private(set) var unsavedIDs: Set<String> = []
+
+    /// A list that could not be deleted and is back. Cleared by the page that
+    /// says so.
+    @Published var removalFailure: Watchlist? = nil
+
+    private let store: LibraryStore
+    private let queue = SaveQueue()
+
+    init(store: LibraryStore) {
+        self.store = store
+        queue.onFailuresChanged = { [weak self] in self?.unsavedIDs = $0 }
+    }
+
     var selectedList: Watchlist? {
         watchlists.first { $0.id == selectedListID }
     }
 
+    /// The lists a title is on.
+    func lists(containing iTunesID: String) -> [Watchlist] {
+        watchlists.filter { $0.contains(iTunesID: iTunesID) }
+    }
+
     // MARK: - Editing
     //
-    // Each edit applies at once and returns the list to save, so the page never
-    // waits on the network and the edits can be tested without CloudKit.
+    // Each edit shows at once and is saved behind it, so no page waits on the
+    // network.
 
-    /// Adds an empty list and selects it, so the page shows it ready for
-    /// titles. Returns nil for a blank name.
-    func createList(named name: String) -> Watchlist? {
+    /// Adds a list holding the given titles. Returns nil for a blank name.
+    ///
+    /// It is not opened in the Library: a list made on a title's page would
+    /// otherwise move the Library page underneath to it.
+    @discardableResult
+    func createList(named name: String, holding itemIDs: [String] = []) -> Watchlist? {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return nil }
-        let list = Watchlist(id: UUID().uuidString, name: name, itemIDs: [])
+        let list = Watchlist(id: UUID().uuidString, name: name, itemIDs: itemIDs)
         watchlists.append(list)
-        selectedListID = list.id
+        save(list.id)
         return list
     }
 
-    /// Returns nil for a blank name.
-    func rename(_ list: Watchlist, to name: String) -> Watchlist? {
+    /// Ignores a blank name.
+    func rename(_ list: Watchlist, to name: String) {
         let name = name.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, let i = index(of: list) else { return nil }
-        watchlists[i].name = name
-        return watchlists[i]
+        guard !name.isEmpty else { return }
+        edit(list.id) { $0.name = name }
     }
 
-    /// Returns nil when the list already has the title.
-    func add(_ item: LibraryItem, to list: Watchlist) -> Watchlist? {
-        guard let i = index(of: list),
-              !watchlists[i].itemIDs.contains(item.iTunesID) else { return nil }
-        watchlists[i].itemIDs.append(item.iTunesID)
-        return watchlists[i]
+    /// Puts a title on a list, unless it is on it already.
+    func add(_ iTunesID: String, to listID: String) {
+        edit(listID) { if !$0.contains(iTunesID: iTunesID) { $0.itemIDs.append(iTunesID) } }
     }
 
-    /// Removes a list. If it was showing, the page returns to the library.
+    func take(_ iTunesID: String, off listID: String) {
+        edit(listID) { $0.itemIDs.removeAll { $0 == iTunesID } }
+    }
+
+    /// Deletes a list. If it was showing, the page returns to the library.
     func remove(_ list: Watchlist) {
-        watchlists.removeAll { $0.id == list.id }
+        guard let i = index(of: list.id) else { return }
+        let removed = watchlists.remove(at: i)
         if selectedListID == list.id { selectedListID = nil }
-    }
-
-    /// Saves a list and keeps the record CloudKit returns, so a later edit is
-    /// an update rather than an insert the server rejects as a duplicate. Only
-    /// the record is taken from the reply: titles added while the save was in
-    /// flight stay in the list.
-    func save(_ list: Watchlist, using ck: CloudKitService) async {
-        guard let saved = try? await ck.saveWatchlist(list),
-              let i = index(of: saved) else { return }
-        watchlists[i].ckRecord = saved.ckRecord
-    }
-
-    private func index(of list: Watchlist) -> Int? {
-        watchlists.firstIndex { $0.id == list.id }
-    }
-
-    func pruneStale(liveITunesIDs: Set<String>, using ck: CloudKitService) async {
-        for list in watchlists {
-            let pruned = CloudKitService.pruneStaleIDs(watchlist: list, liveITunesIDs: liveITunesIDs)
-            if pruned.itemIDs != list.itemIDs {
-                if let idx = watchlists.firstIndex(where: { $0.id == list.id }) {
-                    watchlists[idx] = pruned
-                }
-                try? await ck.saveWatchlist(pruned)
+        guard removed.ckRecord != nil || queue.isRunning(removed.id) else {
+            queue.forget(removed.id)
+            return
+        }
+        queue.send(removed.id) { [weak self] in
+            guard let self else { return }
+            do {
+                try await store.deleteWatchlist(removed)
+            } catch {
+                watchlists.insert(removed, at: min(i, watchlists.count))
+                removalFailure = removed
             }
         }
+    }
+
+    /// Takes in the lists as the store has them, keeping any made here while
+    /// they could not be loaded.
+    func load(_ stored: [Watchlist]) {
+        let known = Set(stored.map(\.id))
+        watchlists = stored + watchlists.filter { !known.contains($0.id) }
+    }
+
+    /// Sends the changes that could not be saved again.
+    func retryUnsaved() { queue.retryFailed() }
+
+    private func edit(_ id: String, _ change: (inout Watchlist) -> Void) {
+        guard let i = index(of: id) else { return }
+        var list = watchlists[i]
+        change(&list)
+        guard list != watchlists[i] else { return }
+        watchlists[i] = list
+        save(id)
+    }
+
+    /// Saves a list as it is when its turn comes.
+    private func save(_ id: String) {
+        queue.send(id) { [weak self] in
+            guard let self, let sent = watchlists.first(where: { $0.id == id }) else { return }
+            let saved = try await store.saveWatchlist(sent)
+            guard let i = index(of: id) else { return }
+            // An edit made while the save was on its way stays, and has its own
+            // save waiting. The rest is as stored, with what another Apple TV
+            // changed.
+            watchlists[i] = watchlists[i].rebased(onto: saved, since: sent)
+        }
+    }
+
+    private func index(of id: String) -> Int? {
+        watchlists.firstIndex { $0.id == id }
     }
 }

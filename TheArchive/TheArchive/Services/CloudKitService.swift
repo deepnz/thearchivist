@@ -1,9 +1,9 @@
 import CloudKit
-import Combine
 import Foundation
 
+/// Keeps the library in the private database of the device's iCloud account.
 @MainActor
-final class CloudKitService: ObservableObject {
+final class CloudKitService: LibraryStore {
     private let container: CKContainer
     private var db: CKDatabase { container.privateCloudDatabase }
 
@@ -22,50 +22,78 @@ final class CloudKitService: ObservableObject {
         type == .film ? "MV-????" : "SV-????"
     }
 
-    nonisolated static func pruneStaleIDs(watchlist: Watchlist, liveITunesIDs: Set<String>) -> Watchlist {
-        var updated = watchlist
-        updated.itemIDs = watchlist.itemIDs.filter { liveITunesIDs.contains($0) }
-        return updated
+    // MARK: - Loading
+
+    /// Every record of one type.
+    private func fetchAll(_ recordType: String) async throws -> [CKRecord] {
+        let query = CKQuery(recordType: recordType, predicate: NSPredicate(value: true))
+        var records: [CKRecord] = []
+        var cursor: CKQueryOperation.Cursor? = nil
+        do {
+            repeat {
+                let (results, nextCursor) = cursor == nil
+                    ? try await db.records(matching: query)
+                    : try await db.records(continuingMatchFrom: cursor!)
+                records += results.compactMap { _, result in try? result.get() }
+                cursor = nextCursor
+            } while cursor != nil
+        } catch let error as CKError where error.code == .unknownItem {
+            // "Did not find record type": a type exists once a record of it has
+            // been saved. So there are none, which is no error, and a library
+            // without a single watchlist still loads.
+            return []
+        }
+        return records
     }
+
+    func fetchAllItems() async throws -> [LibraryItem] {
+        try await fetchAll(LibraryItem.recordType).compactMap { LibraryItem(record: $0) }
+    }
+
+    func fetchAllWatchlists() async throws -> [Watchlist] {
+        // CloudKit returns records in no particular order, which moved the
+        // lists around the sidebar from one launch to the next. New lists join
+        // at the end, so oldest first keeps every list where it was.
+        try await fetchAll(Watchlist.recordType).compactMap { Watchlist(record: $0) }.sorted {
+            ($0.ckRecord?.creationDate ?? .distantFuture) < ($1.ckRecord?.creationDate ?? .distantFuture)
+        }
+    }
+
+    // MARK: - Saving
+
+    /// Saves a title or a list and returns it as stored.
+    ///
+    /// Callers must keep what it returns, for its record above all: that is the
+    /// one carrying the change tag the next save has to present. A value without
+    /// a record is saved as a new one, which works only once.
+    private func save<Value: StoredRecord>(_ value: Value) async throws -> Value {
+        var saved = value
+        do {
+            saved.ckRecord = try await db.save(value.toCKRecord())
+        } catch let error as CKError where error.code == .serverRecordChanged {
+            // Another Apple TV on this account changed it since this one loaded
+            // it. Keep what each of them changed.
+            guard let stored = error.serverRecord.flatMap(Value.init(record:)) else { throw error }
+            saved = value.rebased(onto: stored, since: error.ancestorRecord.flatMap(Value.init(record:)))
+            saved.ckRecord = try await db.save(saved.toCKRecord())
+        } catch let error as CKError where error.code == .unknownItem {
+            // Another Apple TV deleted it, and it is still in use on this one.
+            // Saved as a new record, it is back on both.
+            saved.ckRecord = nil
+            saved.ckRecord = try await db.save(saved.toCKRecord())
+        }
+        return saved
+    }
+
+    // Logging in the functions below catches every failure in one place. The
+    // error is still rethrown, so that the caller can keep the change and send
+    // it again.
 
     // MARK: - Library Items
 
-    func fetchAllItems() async throws -> [LibraryItem] {
-        let query = CKQuery(recordType: LibraryItem.recordType,
-                            predicate: NSPredicate(value: true))
-        var items: [LibraryItem] = []
-        var cursor: CKQueryOperation.Cursor? = nil
-        repeat {
-            let (results, nextCursor) = cursor == nil
-                ? try await db.records(matching: query)
-                : try await db.records(continuingMatchFrom: cursor!)
-            items += results.compactMap { _, result in try? result.get() }
-                            .compactMap { LibraryItem(record: $0) }
-            cursor = nextCursor
-        } while cursor != nil
-        return items
-    }
-
-    // Callers use `try?` and discard these errors, so failures were previously
-    // invisible. Logging here catches every call site in one place; the error
-    // is still rethrown so callers behave exactly as before.
-
-    /// Saves an item and returns it carrying the server's record.
-    ///
-    /// Callers must keep the returned value. A LibraryItem built from the
-    /// memberwise initialiser has no ckRecord, so toCKRecord() constructs a
-    /// fresh CKRecord with the same ID; saving that a second time is an insert,
-    /// and CloudKit rejects it with "record to insert already exists". Holding
-    /// the saved record means later edits are updates, and it preserves the
-    /// changeTag needed for conflict detection.
-    @discardableResult
     func saveItem(_ item: LibraryItem) async throws -> LibraryItem {
-        let record = item.toCKRecord()
         do {
-            try await db.save(record)
-            var saved = item
-            saved.ckRecord = record
-            return saved
+            return try await save(item)
         } catch {
             AppEventLog.record(.saveItemFailure, error: error,
                                context: "\(item.catalogID) \(item.title)")
@@ -77,6 +105,8 @@ final class CloudKitService: ObservableObject {
         let recordID = CKRecord.ID(recordName: item.id)
         do {
             try await db.deleteRecord(withID: recordID)
+        } catch let error as CKError where error.code == .unknownItem {
+            // Already gone, which is what was asked for.
         } catch {
             AppEventLog.record(.deleteItemFailure, error: error,
                                context: "\(item.catalogID) \(item.title)")
@@ -84,26 +114,26 @@ final class CloudKitService: ObservableObject {
         }
     }
 
-    func itemExists(iTunesID: String) async throws -> Bool {
-        let pred = NSPredicate(format: "iTunesID == %@", iTunesID)
-        let query = CKQuery(recordType: LibraryItem.recordType, predicate: pred)
-        let (results, _) = try await db.records(matching: query, resultsLimit: 1)
-        return !results.isEmpty
-    }
-
     // MARK: - LibraryCounter
 
     private let counterRecordID = CKRecord.ID(recordName: "library-counter")
 
-    func nextCatalogID(type: MediaType) async -> String {
-        for attempt in 0..<3 {
+    /// Counts on from the counter record, or from `highest` where the library
+    /// is ahead of it, so a number already on a title is never handed out
+    /// again.
+    func nextCatalogID(type: MediaType, above highest: Int) async -> String {
+        // The wait before each retry. There is none after the last attempt:
+        // only the fallback follows it, and waiting there held up the add by
+        // another two seconds for nothing.
+        let backoff: [UInt64] = [500_000_000, 1_000_000_000]
+        for attempt in 0...backoff.count {
             do {
                 let counter = (try? await db.record(for: counterRecordID))
                     ?? CKRecord(recordType: "LibraryCounter", recordID: counterRecordID)
 
                 let key = type == .film ? "filmCount" : "seriesCount"
                 let current = counter[key] as? Int ?? 0
-                let next = current + 1
+                let next = max(current, highest) + 1
                 counter[key] = next
 
                 let op = CKModifyRecordsOperation(recordsToSave: [counter])
@@ -119,13 +149,13 @@ final class CloudKitService: ObservableObject {
                 }
                 return Self.formatCatalogID(type: type, count: next)
             } catch {
-                // Conflict — wait with exponential backoff then retry
-                let delay: UInt64 = [500_000_000, 1_000_000_000, 2_000_000_000][attempt]
-                try? await Task.sleep(nanoseconds: delay)
+                // Conflict — wait with exponential backoff then retry.
+                guard attempt < backoff.count else { break }
+                try? await Task.sleep(nanoseconds: backoff[attempt])
             }
         }
-        // All retries lost the race or CloudKit was unreachable. The item is
-        // permanently branded with a placeholder catalog ID, so make it visible.
+        // All retries lost the race or CloudKit was unreachable. The item keeps
+        // a placeholder until the library next loads, so make it visible.
         AppEventLog.record(.catalogIDFallback,
                            message: "all 3 attempts failed; using placeholder",
                            context: Self.fallbackCatalogID(type: type))
@@ -134,32 +164,9 @@ final class CloudKitService: ObservableObject {
 
     // MARK: - Watchlists
 
-    func fetchAllWatchlists() async throws -> [Watchlist] {
-        let query = CKQuery(recordType: Watchlist.recordType,
-                            predicate: NSPredicate(value: true))
-        var lists: [Watchlist] = []
-        var cursor: CKQueryOperation.Cursor? = nil
-        repeat {
-            let (results, nextCursor) = cursor == nil
-                ? try await db.records(matching: query)
-                : try await db.records(continuingMatchFrom: cursor!)
-            lists += results.compactMap { _, result in try? result.get() }
-                            .compactMap { Watchlist(record: $0) }
-            cursor = nextCursor
-        } while cursor != nil
-        return lists
-    }
-
-    /// Saves a watchlist and returns it carrying the server's record.
-    /// See saveItem for why the caller must keep the returned value.
-    @discardableResult
     func saveWatchlist(_ list: Watchlist) async throws -> Watchlist {
-        let record = list.toCKRecord()
         do {
-            try await db.save(record)
-            var saved = list
-            saved.ckRecord = record
-            return saved
+            return try await save(list)
         } catch {
             AppEventLog.record(.saveWatchlistFailure, error: error, context: list.name)
             throw error
@@ -170,6 +177,8 @@ final class CloudKitService: ObservableObject {
         let recordID = CKRecord.ID(recordName: list.id)
         do {
             try await db.deleteRecord(withID: recordID)
+        } catch let error as CKError where error.code == .unknownItem {
+            // Already gone, which is what was asked for.
         } catch {
             AppEventLog.record(.deleteWatchlistFailure, error: error, context: list.name)
             throw error

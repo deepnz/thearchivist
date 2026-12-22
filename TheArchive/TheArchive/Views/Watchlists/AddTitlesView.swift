@@ -1,62 +1,52 @@
 import SwiftUI
 
-/// Picker listing every library title not already in the selected list.
-/// Choosing one adds it and keeps the sheet open, so several titles can be
-/// added in a row without reopening.
+/// Picks titles from the library for a watchlist.
+///
+/// Every title stays in its place and gets a check when it is on the list, so
+/// several can be picked in a row, and a wrong one taken off with a second
+/// press. Titles used to leave the grid when chosen, with no sign of where they
+/// went and no way back.
 struct AddTitlesView: View {
+    let listID: String
+    /// Closes this and goes on to Search, for a title that is not in the
+    /// library yet.
+    let openSearch: () -> Void
+
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
-    @EnvironmentObject var ck: CloudKitService
     @Environment(\.dismiss) private var dismiss
 
     private enum Target: Hashable {
         case title(String)
-        case done
+        case search, done
     }
 
     @FocusState private var focus: Target?
+    @State private var hasOpened = false
 
-    /// Library titles not in the list yet.
-    private var candidates: [LibraryItem] {
-        let added = Set(watchlistVM.selectedList?.itemIDs ?? [])
-        return libraryVM.items.filter { !added.contains($0.iTunesID) }
+    init(list: Watchlist, openSearch: @escaping () -> Void) {
+        listID = list.id
+        self.openSearch = openSearch
     }
 
+    private var list: Watchlist? { watchlistVM.watchlists.first { $0.id == listID } }
+
     var body: some View {
+        let picked = Set(list?.itemIDs ?? [])
+        // A title is where it was on the page behind.
+        let titles = libraryVM.sortedTitles
+
         ZStack {
             ArchiveTheme.background.ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 0) {
-                // Done sits in the header. At the foot of the grid it was
-                // only reachable by scrolling past every candidate title,
-                // which in a large library left Menu as the only way out.
-                HStack(alignment: .center) {
-                    Text("ADD TO \(watchlistVM.selectedList?.name.uppercased() ?? "LIST")")
-                        .font(ArchiveTheme.monoFont(size: 22))
-                        .foregroundColor(ArchiveTheme.textMuted)
-                        .kerning(3)
-                        .lineLimit(1)
+                header(count: titles.filter { picked.contains($0.iTunesID) }.count)
+                    .focusSection()
+                    .defaultFocus($focus, titles.isEmpty ? .search : .done, priority: .userInitiated)
 
-                    Spacer(minLength: 40)
-
-                    Button { dismiss() } label: {
-                        ArchiveFilledLabel(title: "Done")
-                    }
-                    .buttonStyle(ArchiveFocusButtonStyle(ring: ArchiveTheme.textPrimary,
-                                                         cornerRadius: 6))
-                    .focused($focus, equals: .done)
-                }
-                .padding(.horizontal, 60)
-                .padding(.top, 50)
-                .padding(.bottom, 20)
-                .focusSection()
-
-                let titles = candidates
                 if titles.isEmpty {
-                    Text(libraryVM.items.isEmpty
-                         ? "Your library is empty. Add titles from Search Apple TV first."
-                         : "Every title in your library is already in this list.")
-                        .font(ArchiveTheme.monoFont(size: 20))
+                    Text("Your library is empty. Titles you add from Search can go on this list.")
+                        .font(ArchiveTheme.calloutFont())
                         .foregroundColor(ArchiveTheme.textMuted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -64,32 +54,72 @@ struct AddTitlesView: View {
                         LazyVGrid(columns: ArchiveGrid.columns, alignment: .leading,
                                   spacing: ArchiveGrid.rowSpacing) {
                             ForEach(titles) { item in
-                                Button { add(item) } label: {
-                                    PosterCardView(item: item)
+                                let isPicked = picked.contains(item.iTunesID)
+                                Button { toggle(item, isPicked: isPicked) } label: {
+                                    PosterCardView(item: item, isPicked: isPicked)
                                 }
                                 .buttonStyle(ArchivePosterButtonStyle())
                                 .focused($focus, equals: .title(item.id))
+                                .accessibilityAddTraits(.isToggle)
                             }
                         }
-                        .padding(.horizontal, 60)
-                        .padding(.vertical, 20)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 30)
                     }
                     .focusSection()
                 }
             }
         }
+        .onAppear {
+            guard !hasOpened else { return }
+            hasOpened = true
+            let first = titles.first.map { Target.title($0.id) } ?? .search
+            DispatchQueue.main.async { focus = first }
+        }
     }
 
-    /// Adds a library title to the selected watchlist and saves the change.
-    private func add(_ item: LibraryItem) {
-        let titles = candidates
-        guard let list = watchlistVM.selectedList,
-              let i = titles.firstIndex(where: { $0.id == item.id }),
-              let updated = watchlistVM.add(item, to: list) else { return }
-        // The title leaves the grid, and tvOS would leave nothing focused in
-        // its place. Move on to the next one, so several can be added in a row.
-        let next = i + 1 < titles.count ? titles[i + 1] : titles[..<i].last
-        focus = next.map { Target.title($0.id) } ?? .done
-        Task { await watchlistVM.save(updated, using: ck) }
+    private func toggle(_ item: LibraryItem, isPicked: Bool) {
+        if isPicked {
+            watchlistVM.take(item.iTunesID, off: listID)
+        } else {
+            watchlistVM.add(item.iTunesID, to: listID)
+        }
+    }
+
+    // The buttons sit in the header. At the foot of the grid, Done was only
+    // reachable by scrolling past every title.
+    private func header(count: Int) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Add to “\(list?.name ?? "")”")
+                    .font(ArchiveTheme.titleFont(size: 44))
+                    .foregroundColor(ArchiveTheme.textPrimary)
+                    .lineLimit(1)
+                Text(count == 1 ? "1 TITLE ON THIS LIST" : "\(String(count)) TITLES ON THIS LIST")
+                    .font(ArchiveTheme.captionFont())
+                    .foregroundColor(ArchiveTheme.textMuted)
+                    .kerning(2)
+                    .contentTransition(.numericText())
+                    .animation(.easeOut(duration: 0.2), value: count)
+            }
+
+            Spacer(minLength: 40)
+
+            Button(action: openSearch) {
+                ArchiveButtonLabel(title: "Search Apple TV", systemImage: "magnifyingglass")
+            }
+            .buttonStyle(.archiveLabel())
+            .focused($focus, equals: .search)
+
+            Button { dismiss() } label: {
+                ArchiveButtonLabel(title: "Done", isFilled: true)
+            }
+            .buttonStyle(.archiveLabel(isFilled: true))
+            .focused($focus, equals: .done)
+        }
+        .padding(.leading, 10)
+        // Ends where the last column of posters does.
+        .padding(.trailing, 21)
+        .padding(.bottom, 10)
     }
 }

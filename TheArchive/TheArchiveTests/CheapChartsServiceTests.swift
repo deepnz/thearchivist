@@ -16,6 +16,21 @@ final class CheapChartsServiceTests: XCTestCase {
         XCTAssertFalse(str.contains(" "), "spaces must be percent-encoded")
     }
 
+    func test_searchURL_asksForALaterPageOfOneKind() {
+        let str = CheapChartsService.searchURL(query: "batman", itemType: .init(.series), offset: 40)!.absoluteString
+        XCTAssertTrue(str.contains("itemType=seasons"))
+        XCTAssertTrue(str.contains("offset=40"))
+    }
+
+    func test_isSlowTogether_onlyWithTheWordThe() {
+        for query in ["the office", "Lord of The Rings", "the"] {
+            XCTAssertTrue(CheapChartsService.isSlowTogether(query), query)
+        }
+        for query in ["them", "blithe spirit", "a star is born", ""] {
+            XCTAssertFalse(CheapChartsService.isSlowTogether(query), query)
+        }
+    }
+
     // MARK: - Decoding
 
     /// Shape captured from a live response.
@@ -79,11 +94,31 @@ final class CheapChartsServiceTests: XCTestCase {
         XCTAssertEqual(try CheapChartsService.parse(json).first?.storeID, "545892907")
     }
 
-    func test_parse_returnsEmptyOnErrorStatus() throws {
+    /// The service answers HTTP 200 with an error inside when it could not run
+    /// a search. That is not the same as finding nothing.
+    func test_parse_throwsOnErrorStatus() throws {
         let json = """
-        {"status":"error","message":"itemType invalid"}
+        {"status":"error","message":"There was an error handling the search request."}
         """.data(using: .utf8)!
-        XCTAssertTrue(try CheapChartsService.parse(json).isEmpty)
+        XCTAssertThrowsError(try CheapChartsService.parse(json)) {
+            XCTAssertEqual($0 as? CheapChartsService.Failure, .searchFailed)
+        }
+    }
+
+    func test_parse_returnsEmptyWhenNothingMatches() throws {
+        XCTAssertTrue(try CheapChartsService.parse(Data(#"{"status":"success","results":[]}"#.utf8)).isEmpty)
+    }
+
+    /// A kind has another page only when this one was full. The entry without
+    /// an ID is dropped, and still counts.
+    func test_page_knowsWhichKindsHaveMore() throws {
+        let films = (1...19).map { #"{"title":"Film","mediaType":"movies","idInStore":"\#($0)"}"# }
+            + [#"{"title":"No ID","mediaType":"movies"}"#]
+        let seasons = (101...105).map { #"{"title":"Show","mediaType":"seasons","idInStore":"\#($0)"}"# }
+        let json = #"{"status":"success","results":[\#((films + seasons).joined(separator: ","))]}"#
+        let page = try CheapChartsService.page(from: Data(json.utf8))
+        XCTAssertEqual(page.candidates.count, 24)
+        XCTAssertEqual(page.more, [.film])
     }
 
     func test_parse_skipsRecordWithoutUsableStoreID() throws {

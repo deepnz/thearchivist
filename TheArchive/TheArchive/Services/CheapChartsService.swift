@@ -19,20 +19,61 @@ enum CheapChartsService {
 
     private static let base = "https://buster.cheapcharts.de/v1/gptapi/Search.php"
 
-    /// The documented cap is 20; asking for more is silently clamped.
-    private static let resultLimit = 20
+    /// The documented cap is 20; asking for more is silently clamped. It
+    /// counts each kind by itself: "all" returns up to 20 films and 20 seasons.
+    static let pageSize = 20
+
+    /// What to look for. Values match the service's `itemType`.
+    nonisolated enum ItemType: String {
+        case all, movies, seasons
+
+        init(_ type: MediaType) {
+            self = type == .film ? .movies : .seasons
+        }
+    }
+
+    nonisolated enum Failure: Error, Equatable {
+        /// The search went through and the service could not run it, which it
+        /// says inside an HTTP 200 answer. Read as an empty result, that told
+        /// people that The Office does not exist. See `isSlowTogether`.
+        case searchFailed
+        /// More than 30 requests in a minute.
+        case tooManyRequests
+    }
+
+    /// One page of hits.
+    nonisolated struct Page: Equatable {
+        let candidates: [Candidate]
+        /// The kinds with another page after this one.
+        let more: Set<MediaType>
+    }
 
     /// A search hit, carrying only what is needed to look the title up.
-    struct Candidate: Equatable {
+    ///
+    /// The wire-format types in this file are nonisolated: they are plain
+    /// values, and under the target's default main-actor isolation their
+    /// conformances could otherwise only be used on the main actor.
+    nonisolated struct Candidate: Equatable {
         let storeID: String
         let title: String
         let year: Int?
         let type: MediaType
     }
 
+    /// Whether films and TV shows are better asked for separately.
+    ///
+    /// With the word "the" in it, a search of "all" takes the service about
+    /// three seconds, and often fails. Films and seasons by themselves take one
+    /// second each. (December 2026: 14 of 35 failed, against 1 of 40. Without
+    /// the word, "all" took one second as well, and none of 14 failed.)
+    static func isSlowTogether(_ query: String) -> Bool {
+        query.lowercased().split(separator: " ").contains("the")
+    }
+
     static func searchURL(
         query: String,
-        itemType: String = "all",
+        itemType: ItemType = .all,
+        offset: Int = 0,
         country: String = Storefront.current
     ) -> URL? {
         var components = URLComponents(string: base)
@@ -40,28 +81,45 @@ enum CheapChartsService {
             URLQueryItem(name: "action", value: "search"),
             URLQueryItem(name: "store", value: "itunes"),
             URLQueryItem(name: "country", value: country),
-            // "all" spans movies and seasons. The narrower "movies"/"seasons"
-            // values work too, but a single call covering both keeps one
-            // request per search.
-            URLQueryItem(name: "itemType", value: itemType),
+            // "all" spans movies and seasons, so most new searches are one
+            // request. The narrower values return the same titles in the same
+            // order, and fetch the later pages of one kind.
+            URLQueryItem(name: "itemType", value: itemType.rawValue),
             URLQueryItem(name: "query", value: query),
-            URLQueryItem(name: "limit", value: String(resultLimit)),
+            URLQueryItem(name: "limit", value: String(pageSize)),
+            URLQueryItem(name: "offset", value: String(offset)),
         ]
         return components?.url
     }
 
-    static func search(query: String) async throws -> [Candidate] {
-        guard let url = searchURL(query: query) else { throw URLError(.badURL) }
-        let (data, _) = try await URLSession.shared.data(from: url)
-        return try parse(data)
+    static func search(query: String, itemType: ItemType = .all, offset: Int = 0) async throws -> Page {
+        guard let url = searchURL(query: query, itemType: itemType, offset: offset) else {
+            throw URLError(.badURL)
+        }
+        let request = URLRequest(url: url, timeoutInterval: TitleSearch.timeout)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
+            throw status == 429 ? Failure.tooManyRequests : Failure.searchFailed
+        }
+        return try page(from: data)
     }
 
     /// Decodes a search response into candidates, discarding anything that is
     /// not a film or TV season with a usable store ID.
     static func parse(_ data: Data) throws -> [Candidate] {
+        try page(from: data).candidates
+    }
+
+    static func page(from data: Data) throws -> Page {
         let response = try JSONDecoder().decode(CheapChartsSearchResponse.self, from: data)
-        guard response.status == "success" else { return [] }
-        return response.items.compactMap(Candidate.init(item:))
+        guard response.status == "success" else { throw Failure.searchFailed }
+
+        // Counted before anything is discarded: a full page has more behind it
+        // even when some of its entries could not be used.
+        let counts = Dictionary(grouping: response.items.compactMap { MediaType(cheapChartsMediaType: $0.mediaType) },
+                                by: { $0 }).mapValues(\.count)
+        return Page(candidates: response.items.compactMap(Candidate.init(item:)),
+                    more: Set(counts.filter { $0.value >= pageSize }.keys))
     }
 }
 
@@ -71,7 +129,7 @@ enum CheapChartsService {
 /// nest arrays under keys like `results.buymovies`. Both shapes are accepted so
 /// a change in the response envelope degrades to fewer results rather than a
 /// thrown error mid-search.
-struct CheapChartsSearchResponse: Decodable {
+nonisolated struct CheapChartsSearchResponse: Decodable {
     let status: String
     let items: [CheapChartsItem]
 
@@ -91,7 +149,7 @@ struct CheapChartsSearchResponse: Decodable {
     }
 }
 
-struct CheapChartsItem: Decodable {
+nonisolated struct CheapChartsItem: Decodable {
     let title: String?
     let mediaType: String?
     let releaseYear: String?
@@ -120,7 +178,7 @@ struct CheapChartsItem: Decodable {
 private extension CheapChartsService.Candidate {
     /// Fails for anything that is not purchasable video: search with
     /// `itemType=all` also returns ebooks, audiobooks and albums.
-    init?(item: CheapChartsItem) {
+    nonisolated init?(item: CheapChartsItem) {
         guard let storeID = item.storeID,
               let title = item.title, !title.isEmpty,
               let type = MediaType(cheapChartsMediaType: item.mediaType)
@@ -134,7 +192,7 @@ private extension CheapChartsService.Candidate {
 }
 
 private extension MediaType {
-    init?(cheapChartsMediaType raw: String?) {
+    nonisolated init?(cheapChartsMediaType raw: String?) {
         switch raw {
         case "movies": self = .film
         case "seasons": self = .series

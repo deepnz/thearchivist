@@ -49,7 +49,7 @@ enum SimDevStore {
             guard let type = MediaType(rawValue: dto.type) else { return nil }
             return LibraryItem(id: dto.id, catalogID: dto.catalogID, iTunesID: dto.iTunesID,
                                title: dto.title, year: dto.year, type: type,
-                               artworkURL: dto.artworkURL, genres: dto.genres,
+                               artworkURL: dto.artworkURL, genres: Genre.tags(from: dto.genres),
                                watched: dto.watched, dateAdded: dto.dateAdded)
         }
         let lists = payload.lists.map { Watchlist(id: $0.id, name: $0.name, itemIDs: $0.itemIDs) }

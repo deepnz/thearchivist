@@ -1,14 +1,33 @@
 import Foundation
 import CloudKit
 
-struct Watchlist: Identifiable, Hashable {
+nonisolated struct Watchlist: StoredRecord, Identifiable, Hashable {
     let id: String       // CKRecord.ID recordName (UUID string)
     var name: String
-    var itemIDs: [String]  // iTunesID values
+    /// The iTunes IDs of its titles. One that is not in the library stays here
+    /// and is not shown: it can be a title that failed to load, or one that
+    /// another Apple TV is adding right now. The app used to take those off at
+    /// launch, and could lose them that way.
+    var itemIDs: [String]
     var ckRecord: CKRecord?
 
+    // Equality is synthesized and covers every field, as in LibraryItem. When
+    // it compared only the ID, a row did not redraw once its list had gained
+    // or lost a title.
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
-    static func == (lhs: Watchlist, rhs: Watchlist) -> Bool { lhs.id == rhs.id }
+
+    func contains(iTunesID: String) -> Bool { itemIDs.contains(iTunesID) }
+
+    /// Titles added on either side are in, and titles removed on either are out.
+    func rebased(onto stored: Watchlist, since base: Watchlist?) -> Watchlist {
+        var list = stored
+        if name != base?.name { list.name = name }
+        let before = Set(base?.itemIDs ?? [])
+        let removed = before.subtracting(itemIDs)
+        let known = before.union(stored.itemIDs)
+        list.itemIDs = stored.itemIDs.filter { !removed.contains($0) } + itemIDs.filter { !known.contains($0) }
+        return list
+    }
 
     private enum Keys {
         static let name = "name"

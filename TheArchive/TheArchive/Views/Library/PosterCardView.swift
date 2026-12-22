@@ -1,125 +1,163 @@
 import SwiftUI
 
+/// A title's card: its poster, with what it is and when it came out beneath.
+///
+/// Every page draws titles with this one, so a film looks the same as a search
+/// result and in the library, but for the marks the page adds.
 struct PosterCardView: View {
-    let item: LibraryItem
+    let title: any CatalogueTitle
+    /// The library's copy. Nil for a search result that is not in it.
+    let item: LibraryItem?
 
-    /// Grid cells overlay the catalog ID, genre and title on the artwork. The
-    /// detail sheet shows all of that in its own header beside the poster, so it
-    /// opts out to avoid displaying each value twice.
-    var showsOverlayChrome: Bool = true
+    /// Whether the title is picked, where cards are picked rather than opened.
+    var isPicked: Bool? = nil
+
+    private var marksLibrary = false
+
+    /// Behind anything in a corner. Some posters are nearly white there.
+    private static let backing = Color.black.opacity(0.82)
+
+    /// A title in the library.
+    init(item: LibraryItem, isPicked: Bool? = nil) {
+        title = item
+        self.item = item
+        self.isPicked = isPicked
+    }
+
+    /// A search result, marked when it is already in the library.
+    init(result: iTunesResult, item: LibraryItem?) {
+        title = result
+        self.item = item
+        marksLibrary = true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Poster (ports .card-poster + .card-poster-overlay + .card-catalog + .card-genre-tag + .card-poster-title)
             ZStack {
-                AsyncImage(url: URL(string: item.artworkURL)) { phase in
-                    if let img = phase.image {
-                        img.resizable().scaledToFill()
-                    } else {
-                        ArchiveTheme.posterGradient(for: item.title)
-                    }
-                }
-                .frame(width: 220, height: 330)
-                .clipped()
+                PosterImage(artworkURL: title.artworkURL, title: title.title,
+                            size: CGSize(width: 220, height: 330))
 
-                // Bottom-up gradient so overlaid title is readable (HTML .card-poster-overlay)
+                // Keeps the title readable over the artwork.
                 LinearGradient(
-                    colors: [Color.black.opacity(0.85), Color.black.opacity(0.15), Color.clear],
+                    colors: [Color.black.opacity(0.9), Color.black.opacity(0.25), Color.clear],
                     startPoint: .bottom,
                     endPoint: .top
                 )
 
-                if showsOverlayChrome {
-                VStack {
-                    HStack {
-                        // Catalog badge, top-left (HTML .card-catalog)
-                        Text(item.catalogID)
-                            .font(ArchiveTheme.monoFont(size: ArchiveTheme.badgeSize))
-                            .foregroundColor(ArchiveTheme.accent.opacity(0.85))
-                            .kerning(1)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.5))
+                VStack(spacing: 0) {
+                    HStack(alignment: .top) {
+                        catalogBadge
                         Spacer(minLength: 6)
-                        // Genre tag, top-right (HTML .card-genre-tag) — show first genre only
-                        if let genre = item.genres.first {
-                            // Truncates rather than colliding with the
-                            // catalog badge when a custom genre runs long.
-                            Text(genre.uppercased())
-                                .font(ArchiveTheme.monoFont(size: ArchiveTheme.badgeSize - 1))
-                                .foregroundColor(ArchiveTheme.accent)
-                                .kerning(1)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Color.black.opacity(0.75))
-                                .overlay(Rectangle().stroke(ArchiveTheme.accent.opacity(0.35), lineWidth: 1))
-                        }
+                        cornerMark
                     }
                     Spacer()
-                    // Overlaid title, bottom-left (HTML .card-poster-title — Playfair italic on poster)
                     HStack(alignment: .bottom) {
-                        Text(item.title)
-                            .font(ArchiveTheme.titleFont(size: 22))
+                        // A season's number goes in the line below, where a
+                        // long show name cannot push it out.
+                        Text(title.name)
+                            .font(ArchiveTheme.titleFont(size: 24))
                             .foregroundColor(ArchiveTheme.textPrimary)
-                            .lineLimit(2)
+                            .lineLimit(3)
                             .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
-
                         Spacer(minLength: 8)
-
-                        // Watched marker, bottom-right. Sits opposite the title
-                        // rather than top-right, where the genre tag already is.
-                        if item.watched {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 22, weight: .bold))
+                        // Opposite the title rather than top right, where the
+                        // genre is. An eye, since a check says that a title is
+                        // picked, or in the library.
+                        if item?.watched == true {
+                            Image(systemName: "eye.fill")
+                                .font(.system(size: 20, weight: .bold))
                                 .foregroundColor(ArchiveTheme.accent)
                                 .shadow(color: .black.opacity(0.9), radius: 3)
-                                .accessibilityHidden(true)
                         }
                     }
                 }
                 .padding(8)
-                }
             }
             .frame(width: 220, height: 330)
             // Clip the ZStack itself. The gradient and badge backgrounds have no
             // frame of their own, so without this they size to the proposal and
             // paint outside the poster box in a wider adaptive grid cell.
             .clipped()
-            .overlay(Rectangle().stroke(ArchiveTheme.border, lineWidth: 1))
 
-            // Card body (HTML .card-body + .card-meta + .card-type-dot).
-            // Also suppressed in the detail sheet, where the header already
-            // states the year and media type.
-            if showsOverlayChrome {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Circle()
-                    .fill(item.type == .film ? ArchiveTheme.accent : ArchiveTheme.accent2)
-                    .frame(width: 6, height: 6)
-                Text(item.type == .film ? "\(item.yearText) · FILM" : "TV SHOW · \(item.yearText)")
-                    .font(ArchiveTheme.monoFont(size: 18))
-                    .foregroundColor(ArchiveTheme.textMuted)
-                    .kerning(1)
+                    .fill(title.type == .film ? ArchiveTheme.accent : ArchiveTheme.accent2)
+                    .frame(width: 7, height: 7)
+                Text(title.metadata)
+                    .font(ArchiveTheme.monoFont(size: 20))
+                    .foregroundColor(ArchiveTheme.textPrimary.opacity(0.7))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .padding(.horizontal, 8)
-            .padding(.top, 10)
-            .padding(.bottom, 10)
+            .padding(.vertical, 10)
             .frame(width: 220, alignment: .leading)
             .background(ArchiveTheme.cardBg)
-            .overlay(
-                Rectangle().frame(height: 1).foregroundColor(ArchiveTheme.border),
-                alignment: .top
-            )
-            }
         }
-        // Collapse the card's four Text descendants into one announcement.
-        // Without this VoiceOver reads the catalog ID, genre and title instead.
+        .overlay(Rectangle().stroke(ArchiveTheme.border, lineWidth: 1))
+        // One announcement for the card. Without this VoiceOver reads the
+        // catalogue ID, genre and title one after another.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.type == .film ? "Film" : "TV show"): \(item.title), "
-                            + "\(item.yearText)\(item.watched ? ", watched" : "")")
+        .accessibilityLabel(spokenLabel)
+        .accessibilityAddTraits(isPicked == true ? .isSelected : [])
+    }
+
+    /// The catalogue ID, top left. In search results it carries a check, and is
+    /// how a title says that it is already in the library.
+    @ViewBuilder
+    private var catalogBadge: some View {
+        if let item {
+            HStack(spacing: 6) {
+                if marksLibrary {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .heavy))
+                }
+                Text(item.catalogLabel)
+                    .font(ArchiveTheme.monoFont(size: marksLibrary ? 18 : ArchiveTheme.badgeSize)
+                        .weight(marksLibrary ? .bold : .regular))
+                    .kerning(1)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundColor(marksLibrary ? .black : ArchiveTheme.accent)
+            .padding(.horizontal, 7)
+            .frame(height: marksLibrary ? 28 : 25)
+            .background(marksLibrary ? ArchiveTheme.accent : Self.backing)
+        }
+    }
+
+    /// Top right: the first genre, or a check where titles are being picked.
+    @ViewBuilder
+    private var cornerMark: some View {
+        if let isPicked {
+            Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 34, weight: .bold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(isPicked ? Color.black : ArchiveTheme.textPrimary, ArchiveTheme.accent)
+                // Inside the ring, which it must not show around.
+                .background(Circle().fill(Self.backing).padding(3))
+                .shadow(color: .black.opacity(0.9), radius: 4)
+        } else if !marksLibrary, let genre = item?.genres.first {
+            // Truncates rather than colliding with the catalogue ID when a
+            // custom genre runs long.
+            Text(genre.uppercased())
+                .font(ArchiveTheme.monoFont(size: ArchiveTheme.badgeSize - 1))
+                .foregroundColor(ArchiveTheme.accent)
+                .kerning(1)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                // No more, or "DOCUMENTARY" would not fit beside the ID.
+                .padding(.horizontal, 5)
+                .frame(height: 25)
+                .background(Self.backing)
+                .overlay(Rectangle().strokeBorder(ArchiveTheme.accent.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    private var spokenLabel: String {
+        var label = title.spokenDescription
+        if marksLibrary, item != nil { label += ", in your library" }
+        if item?.watched == true { label += ", watched" }
+        return label
     }
 }

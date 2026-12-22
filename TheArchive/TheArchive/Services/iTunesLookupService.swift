@@ -11,9 +11,12 @@ enum iTunesLookupService {
 
     private static let base = "https://itunes.apple.com/lookup"
 
-    /// Lookup accepts a comma-separated id list, so a page of search results
-    /// costs one request rather than one per title.
-    private static let batchSize = 20
+    /// Lookup accepts a comma-separated id list, so a page of search results,
+    /// 20 films and 20 seasons, costs one request.
+    private static let batchSize = 40
+
+    /// Apple refuses requests past about 20 a minute, with 403 or 429.
+    nonisolated struct TooManyRequests: Error {}
 
     /// `country` must match the storefront the IDs came from. A US ID returns
     /// nothing from a German lookup and vice versa.
@@ -38,7 +41,12 @@ enum iTunesLookupService {
             Array(ids[$0..<min($0 + batchSize, ids.count)])
         }) {
             guard let url = lookupURL(ids: batch) else { continue }
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let request = URLRequest(url: url, timeoutInterval: TitleSearch.timeout)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
+                if status == 403 || status == 429 { throw TooManyRequests() }
+                throw URLError(.badServerResponse)
+            }
             for result in try parse(data) {
                 resolved[result.id] = result
             }

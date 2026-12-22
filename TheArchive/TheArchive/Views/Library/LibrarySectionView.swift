@@ -165,19 +165,17 @@ struct LibrarySectionView: View {
 
     /// Drives the grid order. It carries the same border and focus treatment
     /// as the genre pills, and names the current order so it is readable
-    /// without opening the menu.
+    /// without opening the menu. The menu checks it too.
     private var sortMenu: some View {
         Menu {
-            Button("A–Z") { libraryVM.sortOrder = .az }
-            Button("Z–A") { libraryVM.sortOrder = .za }
-            Button("Year: Newest") { libraryVM.sortOrder = .yearNewest }
-            Button("Year: Oldest") { libraryVM.sortOrder = .yearOldest }
-            Button("Newest Added") { libraryVM.sortOrder = .newestAdded }
+            Picker("Sort by", selection: $libraryVM.sortOrder) {
+                ForEach(SortOrder.allCases, id: \.self) { Text($0.title) }
+            }
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "arrow.up.arrow.down")
                     .font(.system(size: 18))
-                Text(sortLabel)
+                Text(libraryVM.sortOrder.shortTitle)
                     .font(ArchiveTheme.captionFont())
                     .kerning(2)
             }
@@ -190,19 +188,7 @@ struct LibrarySectionView: View {
             )
         }
         .buttonStyle(ArchiveFocusButtonStyle())
-        .accessibilityLabel("Sort by \(sortLabel)")
-    }
-
-    /// The active sort, named on the button so the current order is visible
-    /// without opening the menu.
-    private var sortLabel: String {
-        switch libraryVM.sortOrder {
-        case .az:          return "A–Z"
-        case .za:          return "Z–A"
-        case .yearNewest:  return "NEWEST"
-        case .yearOldest:  return "OLDEST"
-        case .newestAdded: return "RECENT"
-        }
+        .accessibilityLabel("Sort by \(libraryVM.sortOrder.title)")
     }
 
     // MARK: - Messages

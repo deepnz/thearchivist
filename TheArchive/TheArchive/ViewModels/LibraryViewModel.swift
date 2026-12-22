@@ -36,7 +36,31 @@ struct LibraryPage {
     let genre: String?
 }
 
-enum SortOrder { case az, za, yearNewest, yearOldest, newestAdded }
+enum SortOrder: CaseIterable {
+    case az, za, yearNewest, yearOldest, newestAdded
+
+    /// Its name in the menu.
+    var title: String {
+        switch self {
+        case .az:          return "A–Z"
+        case .za:          return "Z–A"
+        case .yearNewest:  return "Year: Newest"
+        case .yearOldest:  return "Year: Oldest"
+        case .newestAdded: return "Newest Added"
+        }
+    }
+
+    /// Its name on the button, where there is less room.
+    var shortTitle: String {
+        switch self {
+        case .az:          return "A–Z"
+        case .za:          return "Z–A"
+        case .yearNewest:  return "NEWEST"
+        case .yearOldest:  return "OLDEST"
+        case .newestAdded: return "RECENT"
+        }
+    }
+}
 
 @MainActor
 final class LibraryViewModel: ObservableObject {

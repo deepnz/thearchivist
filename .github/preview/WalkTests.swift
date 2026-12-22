@@ -96,15 +96,24 @@ final class WalkTests: XCTestCase {
         type("Gotham Nights")
         type("\n")
         settle(1.5)
-        expect("Gotham Nights", "focus is on the new list")
+        expect("New List", "naming a list returns to New List")
         snap("25-new-list")
         press(.menu)
+        settle(1)
+        expect("Batman Forever", "back returns to the result")
+        snap("26-letters-are-back")
+        press(.up)
+        expect("Keyboard", "up from the results is the keyboard")
+        snap("27-up-from-the-results")
+        press(.down)
+        expect("Batman Forever", "down returns to the result")
 
         press(.right)
         press(.select)
         press(.left)
-        snap("26-left-of-the-panel")
-        press(.right)
+        expect("Open in Apple TV", "left of the panel is Open in Apple TV")
+        snap("28-left-of-the-panel")
+        press(.right, times: 2)
         expect("Add to Library", "right returns to the panel")
         press(.menu)
         printStore("two titles")
@@ -112,7 +121,7 @@ final class WalkTests: XCTestCase {
         trace("back from the results")
         press(.menu)
         trace("back again")
-        snap("27-out-of-search")
+        snap("29-out-of-search")
     }
 
     /// A row that goes on: more titles arrive before focus reaches its end.
@@ -487,9 +496,10 @@ final class WalkTests: XCTestCase {
         for line in app.debugDescription.split(separator: "\n").prefix(160) { print("TRACE | \(line)") }
     }
 
-    /// Types with the hardware keyboard, wherever the insertion point is.
+    /// Types with the hardware keyboard, wherever the insertion point is. The
+    /// search field is still there behind the keyboard that names a list.
     private func type(_ text: String) {
-        let field = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.textFields.firstMatch
+        let field = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.searchFields.firstMatch
         print("TRACE typing into \(field.exists ? String(describing: field.elementType.rawValue) : "nothing")")
         if field.exists { field.typeText(text) } else { app.typeText(text) }
     }
@@ -618,20 +628,41 @@ final class WalkTests: XCTestCase {
               let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = saved["items"] as? [[String: Any]], let lists = saved["lists"] as? [[String: Any]]
         else { return print("TRACE STORE unreadable; expected \(expected)") }
-        let new = items.suffix(3).map { "\($0["catalogID"] ?? "-") \($0["title"] ?? "?") watched=\($0["watched"] ?? "?") \($0["genres"] ?? "")" }
-        let onLists = lists.map { "\($0["name"] ?? "?"): \(($0["itemIDs"] as? [String])?.joined(separator: " ") ?? "")" }
+        let new = items.suffix(3).map { item -> String in
+            let number = item["catalogID"] as? String ?? "-"
+            let title = item["title"] as? String ?? "?"
+            let watched = item["watched"] as? Bool ?? false
+            let genres = (item["genres"] as? [String] ?? []).joined(separator: "/")
+            return "\(number) \(title) \(watched ? "watched" : "unwatched") \(genres)"
+        }
+        let onLists = lists.map { list -> String in
+            let name = list["name"] as? String ?? "?"
+            let ids = (list["itemIDs"] as? [String] ?? []).joined(separator: " ")
+            return "\(name): \(ids)"
+        }
         print("TRACE STORE expected \(expected). \(items.count) titles, last \(new); \(lists.count) lists \(onLists)")
     }
 
     /// Titles that sort in the order they are numbered.
     private static func library(of count: Int) -> Data {
-        let items: [[String: Any]] = (1...count).map { i in
-            ["id": "item-\(i)", "catalogID": String(format: "MV-%04d", i), "iTunesID": "\(i)",
-             "title": String(format: "A Title %03d", i), "artworkURL": "", "type": i % 6 == 0 ? "series" : "film",
-             "year": 1940 + i % 80, "genres": [["Drama", "Crime", "Comedy", "Horror"][i % 4]],
-             "watched": i % 5 == 2, "dateAdded": 800_000_000.0 + Double(i) * 86_400]
+        let genres = ["Drama", "Crime", "Comedy", "Horror"]
+        var items: [[String: Any]] = []
+        for i in 1...count {
+            var item: [String: Any] = [:]
+            item["id"] = "item-\(i)"
+            item["catalogID"] = String(format: "MV-%04d", i)
+            item["iTunesID"] = "\(i)"
+            item["title"] = String(format: "A Title %03d", i)
+            item["artworkURL"] = ""
+            item["type"] = i % 6 == 0 ? "series" : "film"
+            item["year"] = 1940 + i % 80
+            item["genres"] = [genres[i % 4]]
+            item["watched"] = i % 5 == 2
+            item["dateAdded"] = 800_000_000.0 + Double(i) * 86_400
+            items.append(item)
         }
-        return try! JSONSerialization.data(withJSONObject: ["items": items, "lists": [[String: Any]]()])
+        let store: [String: Any] = ["items": items, "lists": [[String: Any]]()]
+        return try! JSONSerialization.data(withJSONObject: store)
     }
 
     private static let sample: Data = {

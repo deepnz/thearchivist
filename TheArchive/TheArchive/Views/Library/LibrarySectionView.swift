@@ -19,7 +19,6 @@ struct LibrarySectionView: View {
     let actions: WatchlistActions
     let openTitle: (LibraryItem) -> Void
     let openSearch: () -> Void
-    let reload: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -239,7 +238,7 @@ struct LibrarySectionView: View {
                 Text("Your titles are safe. This is only a loading problem.")
                     .font(ArchiveTheme.calloutFont())
                     .foregroundColor(ArchiveTheme.textMuted)
-                emptyButton("Try Again", icon: "arrow.clockwise", action: reload)
+                emptyButton("Try Again", icon: "arrow.clockwise", action: libraryVM.reload)
             } else if list != nil {
                 emptyMessage("Nothing on this list yet", "Pick some titles from your library.")
                 emptyButton("Add Titles", icon: "plus", action: actions.addTitles)

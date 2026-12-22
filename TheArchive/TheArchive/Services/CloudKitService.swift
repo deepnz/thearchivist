@@ -28,23 +28,44 @@ final class CloudKitService: LibraryStore {
         return updated
     }
 
-    // MARK: - Library Items
+    // MARK: - Loading
+
+    /// Every record of one type.
+    private func fetchAll(_ recordType: String) async throws -> [CKRecord] {
+        let query = CKQuery(recordType: recordType, predicate: NSPredicate(value: true))
+        var records: [CKRecord] = []
+        var cursor: CKQueryOperation.Cursor? = nil
+        do {
+            repeat {
+                let (results, nextCursor) = cursor == nil
+                    ? try await db.records(matching: query)
+                    : try await db.records(continuingMatchFrom: cursor!)
+                records += results.compactMap { _, result in try? result.get() }
+                cursor = nextCursor
+            } while cursor != nil
+        } catch let error as CKError where error.code == .unknownItem {
+            // "Did not find record type": a type exists once a record of it has
+            // been saved. So there are none, which is no error, and a library
+            // without a single watchlist still loads.
+            return []
+        }
+        return records
+    }
 
     func fetchAllItems() async throws -> [LibraryItem] {
-        let query = CKQuery(recordType: LibraryItem.recordType,
-                            predicate: NSPredicate(value: true))
-        var items: [LibraryItem] = []
-        var cursor: CKQueryOperation.Cursor? = nil
-        repeat {
-            let (results, nextCursor) = cursor == nil
-                ? try await db.records(matching: query)
-                : try await db.records(continuingMatchFrom: cursor!)
-            items += results.compactMap { _, result in try? result.get() }
-                            .compactMap { LibraryItem(record: $0) }
-            cursor = nextCursor
-        } while cursor != nil
-        return items
+        try await fetchAll(LibraryItem.recordType).compactMap { LibraryItem(record: $0) }
     }
+
+    func fetchAllWatchlists() async throws -> [Watchlist] {
+        // CloudKit returns records in no particular order, which moved the
+        // lists around the sidebar from one launch to the next. New lists join
+        // at the end, so oldest first keeps every list where it was.
+        try await fetchAll(Watchlist.recordType).compactMap { Watchlist(record: $0) }.sorted {
+            ($0.ckRecord?.creationDate ?? .distantFuture) < ($1.ckRecord?.creationDate ?? .distantFuture)
+        }
+    }
+
+    // MARK: - Library Items
 
     // Logging here catches every failure in one place. The error is still
     // rethrown, so that the caller can keep the change and send it again.
@@ -142,27 +163,6 @@ final class CloudKitService: LibraryStore {
     }
 
     // MARK: - Watchlists
-
-    func fetchAllWatchlists() async throws -> [Watchlist] {
-        let query = CKQuery(recordType: Watchlist.recordType,
-                            predicate: NSPredicate(value: true))
-        var lists: [Watchlist] = []
-        var cursor: CKQueryOperation.Cursor? = nil
-        repeat {
-            let (results, nextCursor) = cursor == nil
-                ? try await db.records(matching: query)
-                : try await db.records(continuingMatchFrom: cursor!)
-            lists += results.compactMap { _, result in try? result.get() }
-                            .compactMap { Watchlist(record: $0) }
-            cursor = nextCursor
-        } while cursor != nil
-        // CloudKit returns records in no particular order, which moved the
-        // lists around the sidebar from one launch to the next. New lists join
-        // at the end, so oldest first keeps every list where it was.
-        return lists.sorted {
-            ($0.ckRecord?.creationDate ?? .distantFuture) < ($1.ckRecord?.creationDate ?? .distantFuture)
-        }
-    }
 
     /// Saves a watchlist and returns it as stored, carrying the server's
     /// record. See saveItem for why the caller must keep the returned value.

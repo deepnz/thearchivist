@@ -1,6 +1,5 @@
 import SwiftUI
 import Combine
-import CloudKit
 
 @main
 struct TheArchiveApp: App {
@@ -34,8 +33,7 @@ struct TheArchiveApp: App {
             // Library leads and is where the app opens. A fresh install lands
             // on an empty library, whose button goes straight to Search.
             TabView(selection: $selectedTab) {
-                LibraryView(openSearch: openSearch(for:), returns: returnsFromSearch,
-                            reload: { Task { await loadData() } })
+                LibraryView(openSearch: openSearch(for:), returns: returnsFromSearch)
                     .tabItem { Label("Library", systemImage: "film") }
                     .tag(TabTag.library)
                 SearchView(returnToList: returnFromSearch)
@@ -54,6 +52,7 @@ struct TheArchiveApp: App {
             }
             .task {
                 libraryVM.startMonitoring()
+                libraryVM.reload = { Task { await loadData() } }
                 await loadData()
                 #if DEBUG && targetEnvironment(simulator)
                 // Select after loadData, so the list exists to select.
@@ -123,7 +122,6 @@ struct TheArchiveApp: App {
         libraryVM.retryUnsaved()
         watchlistVM.retryUnsaved()
         searchVM.connectionRestored()
-        if libraryVM.loadError != nil { Task { await loadData() } }
     }
 
     private func loadData() async {
@@ -138,26 +136,16 @@ struct TheArchiveApp: App {
         return
         #else
         do {
-            let fetchedItems = try await TheArchiveApp.store.fetchAllItems()
-            let fetchedLists = try await TheArchiveApp.store.fetchAllWatchlists()
-            libraryVM.load(fetchedItems)
-            watchlistVM.load(fetchedLists)
-            libraryVM.loadError = nil
+            let items = try await TheArchiveApp.store.fetchAllItems()
+            let lists = try await TheArchiveApp.store.fetchAllWatchlists()
+            libraryVM.load(items)
+            watchlistVM.load(lists)
             watchlistVM.pruneStale(liveITunesIDs: Set(libraryVM.items.map(\.iTunesID)))
         } catch {
             // Fetch failed — preserve existing local state rather than wiping it.
             print("loadData failed: \(error.localizedDescription)")
             AppEventLog.record(.fetchFailure, error: error)
-
-            // "Did not find record type" is the expected response on a fresh
-            // account: nothing has been saved yet, so the type does not exist.
-            // That is a genuinely empty library, not an error worth alarming
-            // anyone about.
-            let ckError = error as NSError
-            let isMissingRecordType = ckError.domain == CKErrorDomain
-                && ckError.code == CKError.Code.unknownItem.rawValue
-
-            libraryVM.loadError = isMissingRecordType ? nil : ckError.localizedDescription
+            libraryVM.loadError = error.localizedDescription
         }
         #endif
     }

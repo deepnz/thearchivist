@@ -7,7 +7,11 @@ import XCTest
 final class TitleActionsTests: XCTestCase {
 
     private let store = FakeStore()
-    private lazy var library = LibraryViewModel(store: store)
+    private lazy var library: LibraryViewModel = {
+        let library = LibraryViewModel(store: store)
+        library.load([])
+        return library
+    }()
     private lazy var watchlists = WatchlistViewModel(store: store)
 
     private func actions(_ title: iTunesResult = .sample()) -> TitleActions {

@@ -187,12 +187,19 @@ final class LibraryViewModelTests: XCTestCase {
 @MainActor
 extension LibraryViewModelTests {
 
+    /// An empty library that has loaded.
+    private func makeLoaded(_ store: FakeStore) -> LibraryViewModel {
+        let vm = LibraryViewModel(store: store)
+        vm.load([])
+        return vm
+    }
+
     /// Pressing Add twice in the seconds before the title appeared used to add
     /// it twice.
     func test_add_twice_addsOnce() async {
         let store = FakeStore()
         store.isHolding = true
-        let vm = LibraryViewModel(store: store)
+        let vm = makeLoaded(store)
         vm.add(.sample())
         await settle()
         vm.add(.sample())
@@ -203,7 +210,7 @@ extension LibraryViewModelTests {
 
     /// It shows at once and gets its number when the store has one.
     func test_add_showsBeforeItIsNumbered() async {
-        let vm = LibraryViewModel(store: FakeStore())
+        let vm = makeLoaded(FakeStore())
         let added = vm.add(.sample(genre: "Drama"))
         XCTAssertNil(added.catalogNumber)
         XCTAssertEqual(added.catalogLabel, "MV-····")
@@ -216,7 +223,7 @@ extension LibraryViewModelTests {
     /// "Action & Adventure" used to be a third genre beside Action and Adventure.
     func test_storeGenres_becomeTheAppsOwnTags() async {
         let store = FakeStore()
-        let vm = LibraryViewModel(store: store)
+        let vm = makeLoaded(store)
         vm.add(.sample(genre: "Sci-Fi & Fantasy"))
         XCTAssertEqual(vm.items[0].genres, ["Sci-Fi", "Fantasy"])
 
@@ -232,7 +239,7 @@ extension LibraryViewModelTests {
 
     /// Films and TV shows are numbered apart, each above the highest in use.
     func test_add_numbersAboveTheLibrary() async {
-        let vm = LibraryViewModel(store: FakeStore())
+        let vm = makeLoaded(FakeStore())
         var old = makeItem(title: "Gilda", year: 1946, type: .film)
         old.catalogID = "MV-0041"
         vm.items = [old]
@@ -245,7 +252,7 @@ extension LibraryViewModelTests {
     /// Edits made while a save is on its way used to be undone by its reply.
     func test_editsDuringASave_areKeptAndSaved() async {
         let store = FakeStore()
-        let vm = LibraryViewModel(store: store)
+        let vm = makeLoaded(store)
         let id = vm.add(.sample()).id
         await settle()
         store.isHolding = true
@@ -263,7 +270,7 @@ extension LibraryViewModelTests {
 
     func test_update_withoutAChange_savesNothing() async {
         let store = FakeStore()
-        let vm = LibraryViewModel(store: store)
+        let vm = makeLoaded(store)
         let id = vm.add(.sample()).id
         await settle()
         vm.update(id) { $0.watched = false }
@@ -275,7 +282,7 @@ extension LibraryViewModelTests {
     func test_addOffline_isSavedOnceBackOnline() async {
         let store = FakeStore()
         store.isOffline = true
-        let vm = LibraryViewModel(store: store)
+        let vm = makeLoaded(store)
         let id = vm.add(.sample()).id
         await settle()
         XCTAssertEqual(vm.unsavedIDs, [id])
@@ -293,7 +300,7 @@ extension LibraryViewModelTests {
     func test_removeDuringASave_deletesAfterIt() async {
         let store = FakeStore()
         store.isHolding = true
-        let vm = LibraryViewModel(store: store)
+        let vm = makeLoaded(store)
         let item = vm.add(.sample())
         await settle()
         vm.remove(item)
@@ -309,7 +316,7 @@ extension LibraryViewModelTests {
     func test_remove_ofATitleNeverSaved_staysRemoved() async {
         let store = FakeStore()
         store.isOffline = true
-        let vm = LibraryViewModel(store: store)
+        let vm = makeLoaded(store)
         let item = vm.add(.sample())
         await settle()
         vm.remove(item)
@@ -318,6 +325,8 @@ extension LibraryViewModelTests {
         XCTAssertTrue(vm.unsavedIDs.isEmpty)
         XCTAssertNil(vm.removalFailure)
     }
+
+    // MARK: - Loading
 
     /// Titles saved as "MV-????" get a number the next time the library loads.
     func test_load_numbersTitlesThatHaveNone() async {
@@ -331,13 +340,41 @@ extension LibraryViewModelTests {
         XCTAssertEqual(vm.items.map(\.catalogID), ["MV-0007", "MV-0008"])
     }
 
-    /// A title added while the library could not be loaded is still there once
-    /// it has.
-    func test_load_keepsWhatWasAddedMeanwhile() async {
+    /// A title added before the library has loaded can turn out to be in it.
+    /// Saved straight away, it would then be in iCloud twice.
+    func test_addBeforeTheLibraryHasLoaded_makesNoSecondCopy() async {
+        let store = FakeStore()
+        let vm = LibraryViewModel(store: store)
+        vm.add(.sample(id: "1", title: "Laura"))
+        vm.add(.sample(id: "2", title: "Gilda"))
+        await settle()
+        XCTAssertTrue(store.savedItems.isEmpty)
+        XCTAssertEqual(vm.unsavedIDs.count, 2)
+
+        var gilda = makeItem(title: "Gilda", year: 1946, type: .film)
+        gilda.iTunesID = "2"
+        vm.load([gilda])
+        await settle()
+        XCTAssertEqual(vm.items.map(\.title), ["Gilda", "Laura"])
+        XCTAssertEqual(vm.items[0].id, gilda.id)
+        XCTAssertEqual(store.savedItems.map(\.title), ["Laura"])
+        XCTAssertTrue(vm.unsavedIDs.isEmpty)
+    }
+
+    /// The page then says that the library failed to load. With only what was
+    /// added since on it, the rest would seem to have gone.
+    func test_failedLoad_showsNoTitlesUntilTryingAgainWorks() async {
         let vm = LibraryViewModel(store: FakeStore())
+        vm.loadError = "iCloud didn’t answer."
         vm.add(.sample())
         await settle()
-        vm.load([makeItem(title: "Gilda", year: 1946, type: .film)])
-        XCTAssertEqual(vm.items.map(\.title), ["Gilda", "Laura"])
+        XCTAssertTrue(vm.page(for: nil, genre: nil).titles.isEmpty)
+
+        let gilda = makeItem(title: "Gilda", year: 1946, type: .film)
+        vm.reload = { vm.load([gilda]) }
+        vm.retryUnsaved()
+        await settle()
+        XCTAssertEqual(vm.page(for: nil, genre: nil).titles.map(\.title), ["Gilda", "Laura"])
+        XCTAssertTrue(vm.unsavedIDs.isEmpty)
     }
 }

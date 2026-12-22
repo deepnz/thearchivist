@@ -79,12 +79,18 @@ final class LibraryViewModel: ObservableObject {
     /// actually failed to load and invites them to re-add titles they own.
     @Published var loadError: String? = nil
 
+    /// Reads the library and the watchlists from the store again. The app sets
+    /// it, since it loads them together.
+    var reload: () -> Void = {}
+
     /// Titles whose latest change has not reached the store.
     @Published private(set) var unsavedIDs: Set<String> = []
 
     /// A title that could not be removed and is back in the library. Cleared
     /// by the page that says so.
     @Published var removalFailure: LibraryItem? = nil
+
+    private struct NotLoaded: Error {}
 
     private let store: LibraryStore
     private let queue = SaveQueue()
@@ -105,6 +111,7 @@ final class LibraryViewModel: ObservableObject {
         let genre: String?
         let query: String
         let order: SortOrder
+        let hasFailed: Bool
     }
 
     /// The last page made. The Library page is drawn again at every move of
@@ -115,7 +122,7 @@ final class LibraryViewModel: ObservableObject {
     /// when no list is given. A list shows its films and TV shows together.
     func page(for list: Watchlist?, genre: String?) -> LibraryPage {
         let request = PageRequest(items: items, list: list, type: typeFilter, genre: genre,
-                                  query: searchQuery, order: sortOrder)
+                                  query: searchQuery, order: sortOrder, hasFailed: loadError != nil)
         if let lastPage, lastPage.request == request { return lastPage.page }
         let page = makePage(for: list, genre: genre)
         lastPage = (request, page)
@@ -123,6 +130,9 @@ final class LibraryViewModel: ObservableObject {
     }
 
     private func makePage(for list: Watchlist?, genre: String?) -> LibraryPage {
+        // The page then says that the library failed to load. Showing what was
+        // added since would look like the rest had gone.
+        guard loadError == nil else { return LibraryPage(titles: [], genres: [], genre: nil) }
         let section = list.map { Self.scope(items, to: $0) }
             ?? Self.filter(items, type: typeFilter, genre: nil, query: "")
         let genres = Self.genrePills(from: section)
@@ -223,12 +233,17 @@ final class LibraryViewModel: ObservableObject {
         let known = Set(stored.map(\.iTunesID))
         items = stored + items.filter { !known.contains($0.iTunesID) }
         hasLoaded = true
+        loadError = nil
         // Titles saved while no number could be had get one now.
         for item in items where item.catalogNumber == nil { save(item.id) }
+        queue.retryFailed()
     }
 
-    /// Sends the changes that could not be saved again.
-    func retryUnsaved() { queue.retryFailed() }
+    /// Sends the changes that could not be saved again. If the library failed to
+    /// load, it does that first, and `load` sends them.
+    func retryUnsaved() {
+        if loadError == nil { queue.retryFailed() } else { reload() }
+    }
 
     private func save(_ id: String) {
         queue.send(id) { [weak self] in try await self?.sendToStore(id) }
@@ -238,6 +253,9 @@ final class LibraryViewModel: ObservableObject {
     /// waiting for one.
     private func sendToStore(_ id: String) async throws {
         guard let waiting = item(id) else { return }
+        // Until the library has loaded, a title added here can be one that is in
+        // the store already, and would be there twice.
+        guard hasLoaded else { throw NotLoaded() }
         if waiting.catalogNumber == nil {
             let highest = items.filter { $0.type == waiting.type }.compactMap(\.catalogNumber).max() ?? 0
             let catalogID = await store.nextCatalogID(type: waiting.type, above: highest)

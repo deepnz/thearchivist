@@ -26,8 +26,6 @@ struct LibraryView: View {
     /// How many times Back in Search has led here again, to the list that
     /// someone was finding a title for.
     let returns: Int
-    /// Loads the library again after it failed to load.
-    let reload: () -> Void
 
     @FocusState private var focus: LibraryFocus?
 
@@ -99,8 +97,7 @@ struct LibraryView: View {
                                    entryPoint: entryPoint(page.titles),
                                    actions: actions,
                                    openTitle: open,
-                                   openSearch: { openSearch(list) },
-                                   reload: reload)
+                                   openSearch: { openSearch(list) })
             }
 
             // Last, so it draws over the sidebar, whose background runs up

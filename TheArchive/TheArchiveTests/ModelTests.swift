@@ -63,7 +63,7 @@ final class ModelTests: XCTestCase {
 
     // MARK: - Changes from two Apple TVs
 
-    private func makeFilm(genres: [String] = ["Drama"], watched: Bool = false) -> LibraryItem {
+    private func makeFilm(genres: [String] = ["Drama"], watched: Bool = false) -> TheArchive.LibraryItem {
         LibraryItem(id: "a", catalogID: "MV-0001", iTunesID: "1", title: "Topkapi", year: 1964,
                     type: .film, artworkURL: "", genres: genres, watched: watched,
                     dateAdded: Date(timeIntervalSince1970: 0))

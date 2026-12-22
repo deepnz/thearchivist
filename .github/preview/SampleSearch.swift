@@ -40,7 +40,11 @@ extension TitleSearch {
                     let (title, year) = isStored ? ("", 0) : isFilm ? films[i] : shows[i]
                     var result = iTunesResult(id: id, title: title, year: year, type: isFilm ? .film : .series,
                                               artworkURL: "", genre: isFilm ? "Action & Adventure" : "Animation")
-                    result.synopsis = "Gotham’s dark knight takes on the city’s worst, and finds that the line between justice and revenge is thinner than the cape he wears. With an unlikely ally and a car that can outrun anything on the road, he has one night to stop a plan that has been years in the making, before the lights go out for good and the city belongs to someone else. This sentence goes on for a while so that the text has to be cut somewhere."
+                    result.synopsis = "Gotham’s dark knight takes on the city’s worst, and finds that the line between justice and revenge is thinner than the cape he wears. With an unlikely ally and a car that can outrun anything on the road, he has one night to stop a plan that has been years in the making, before the lights go out for good and the city belongs to someone else."
+                    // Too long for the page, to see where it is cut off.
+                    if title == "Batman Forever" {
+                        result.synopsis! += " Two-Face wants revenge, the Riddler wants every thought in Gotham, and a circus acrobat with nothing left to lose wants a place in the cave. A doctor who has read all about split personalities finds one at her window. Between them they turn a quiet night into the longest of the year, with a bank vault in the sky, a party that nobody was invited to, and an island that hides more than its owner lets on. By the time the signal lights up the clouds again, he has to choose which of his two lives he can bear to lose, and whether there is room in either for somebody else."
+                    }
                     result.rating = isFilm ? "PG-13" : isStored ? "NR" : "TV-PG"
                     if isFilm || isStored { result.minutes = 126 } else { result.episodes = 13 }
                     return result

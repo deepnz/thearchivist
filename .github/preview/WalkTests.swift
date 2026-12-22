@@ -71,10 +71,12 @@ final class WalkTests: XCTestCase {
         let card = focusedName
         press(.select)
         expect("Add to Library", "a new title starts on Add to Library")
+        let top = openButtonTop
         press(.down)
         expect("Film Noir", "down reaches the first watchlist")
         press(.select)
         snap("21-on-a-list")
+        expectOpenButton(at: top)
         press(.down, times: 2)
         press(.select)
         snap("22-on-two-lists")
@@ -88,9 +90,11 @@ final class WalkTests: XCTestCase {
 
         press(.right)
         press(.select)
+        let longTop = openButtonTop
         press(.select)
         expect("In Your Library", "a press adds it, and focus stays")
         snap("24-added")
+        expectOpenButton(at: longTop)
         press(.down, until: "New List")
         press(.select)
         settle(1)
@@ -569,9 +573,11 @@ final class WalkTests: XCTestCase {
         press(.select)
         settle(3)
         snap("143-live-title")
+        let top = openButtonTop
         press(.down)
         press(.select)
         snap("144-live-listed")
+        expectOpenButton(at: top)
         press(.menu)
         settle(1)
         snap("1441-live-back")
@@ -595,6 +601,15 @@ final class WalkTests: XCTestCase {
         type("lord of the rings")
         waitForResult("Lord of the Rings")
         snap("148-live-lord-of-the-rings")
+    }
+
+    private var openButtonTop: CGFloat { app.buttons["Open in Apple TV"].frame.minY }
+
+    /// Adding a title must not move the page under it.
+    private func expectOpenButton(at top: CGFloat) {
+        let now = openButtonTop
+        print("TRACE \(abs(now - top) < 1 ? "OK  " : "FAIL") the page stays still: the button was at \(top) and is at \(now)")
+        XCTAssertEqual(now, top, accuracy: 1, "adding moved the page")
     }
 
     /// Waits until the title is among the results, and logs how long that took.
@@ -660,7 +675,6 @@ final class WalkTests: XCTestCase {
         press(.down)
         settle(3)
         snap("155-live-library")
-        press(.right)
         press(.select)
         settle(2)
         snap("156-live-from-library")

@@ -100,14 +100,6 @@ final class WatchlistViewModel: ObservableObject {
         watchlists = stored + watchlists.filter { !known.contains($0.id) }
     }
 
-    /// Takes titles that have left the library off every list.
-    func pruneStale(liveITunesIDs: Set<String>) {
-        for list in watchlists {
-            let pruned = CloudKitService.pruneStaleIDs(watchlist: list, liveITunesIDs: liveITunesIDs)
-            edit(list.id) { $0.itemIDs = pruned.itemIDs }
-        }
-    }
-
     /// Sends the changes that could not be saved again.
     func retryUnsaved() { queue.retryFailed() }
 

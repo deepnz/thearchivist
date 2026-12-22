@@ -4,7 +4,11 @@ import CloudKit
 nonisolated struct Watchlist: Identifiable, Hashable {
     let id: String       // CKRecord.ID recordName (UUID string)
     var name: String
-    var itemIDs: [String]  // iTunesID values
+    /// The iTunes IDs of its titles. One that is not in the library stays here
+    /// and is not shown: it can be a title that failed to load, or one that
+    /// another Apple TV is adding right now. The app used to take those off at
+    /// launch, and could lose them that way.
+    var itemIDs: [String]
     var ckRecord: CKRecord?
 
     // Equality is synthesized and covers every field, as in LibraryItem. When

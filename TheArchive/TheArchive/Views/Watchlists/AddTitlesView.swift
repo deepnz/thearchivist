@@ -33,9 +33,8 @@ struct AddTitlesView: View {
 
     var body: some View {
         let picked = Set(list?.itemIDs ?? [])
-        // In the order the library is sorted in, so a title is where it was on
-        // the page behind.
-        let titles = LibraryViewModel.sort(libraryVM.items, by: libraryVM.sortOrder)
+        // A title is where it was on the page behind.
+        let titles = libraryVM.sortedTitles
 
         ZStack {
             ArchiveTheme.background.ignoresSafeArea()

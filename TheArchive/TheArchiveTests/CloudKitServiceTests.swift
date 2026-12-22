@@ -17,11 +17,4 @@ final class CloudKitServiceTests: XCTestCase {
         let id = CloudKitService.fallbackCatalogID(type: .film)
         XCTAssertEqual(id, "MV-????")
     }
-
-    func test_pruneStaleIDs_removes_missing() {
-        let watchlist = Watchlist(id: "w1", name: "Test", itemIDs: ["111", "222", "333"])
-        let liveIDs: Set<String> = ["111", "333"]
-        let pruned = CloudKitService.pruneStaleIDs(watchlist: watchlist, liveITunesIDs: liveIDs)
-        XCTAssertEqual(pruned.itemIDs, ["111", "333"])
-    }
 }

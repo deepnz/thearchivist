@@ -160,15 +160,21 @@ struct LibrarySectionView: View {
                             tint: Color = ArchiveTheme.accent,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(ArchiveTheme.captionFont())
-                .foregroundColor(tint)
-                .padding(.horizontal, 18)
-                .frame(height: Self.buttonHeight)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .strokeBorder(ArchiveTheme.border, lineWidth: 1)
-                )
+            // Not a Label: that lines the word up with the icon, and the taller
+            // trash can pushed "Delete" below the words beside it.
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .accessibilityHidden(true)
+                Text(title)
+            }
+            .font(ArchiveTheme.captionFont())
+            .foregroundColor(tint)
+            .padding(.horizontal, 18)
+            .frame(height: Self.buttonHeight)
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(ArchiveTheme.border, lineWidth: 1)
+            )
         }
         .buttonStyle(ArchiveFocusButtonStyle())
     }

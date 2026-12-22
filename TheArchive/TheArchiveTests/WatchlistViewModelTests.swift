@@ -80,15 +80,6 @@ final class WatchlistViewModelTests: XCTestCase {
         XCTAssertEqual(Watchlist.merge(["1", "3"], with: ["1", "2"], since: []), ["1", "2", "3"])
     }
 
-    func test_pruneStale_savesOnlyListsThatChange() async {
-        let vm = makeViewModel(Watchlist(id: "a", name: "Noir", itemIDs: ["1", "gone"]),
-                               Watchlist(id: "b", name: "Westerns", itemIDs: ["1"]))
-        vm.pruneStale(liveITunesIDs: ["1"])
-        await settle()
-        XCTAssertEqual(vm.watchlists.map(\.itemIDs), [["1"], ["1"]])
-        XCTAssertEqual(store.savedLists.map(\.id), ["a"])
-    }
-
     /// A genre picked in one list must not narrow the next.
     func test_selectingAnotherList_clearsGenre() {
         let vm = makeViewModel()

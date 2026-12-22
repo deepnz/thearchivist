@@ -1,25 +1,5 @@
 import SwiftUI
 
-// Film-strip divider: ◆ ◆ ◆ between muted dashes.
-// Ports .film-strip-divider from archive.html (lines 112-128).
-struct FilmStripDivider: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            Text("◆ ◆ ◆")
-                .font(ArchiveTheme.monoFont(size: 10))
-                .foregroundColor(ArchiveTheme.border)
-                .kerning(3)
-                .frame(maxWidth: .infinity)
-            Text("◆ ◆ ◆")
-                .font(ArchiveTheme.monoFont(size: 10))
-                .foregroundColor(ArchiveTheme.border)
-                .kerning(3)
-                .frame(maxWidth: .infinity)
-        }
-        .padding(.vertical, 6)
-    }
-}
-
 // Barbershop-stripe bar used atop the modal slate header.
 // Ports .modal-slate::before from archive.html (lines 1103-1117).
 struct BarbershopStripe: View {

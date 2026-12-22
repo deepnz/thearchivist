@@ -67,6 +67,22 @@ final class LibraryViewModelTests: XCTestCase {
         XCTAssertEqual(LibraryViewModel.sort(items, by: .yearNewest).map(\.title), inOrder)
     }
 
+    /// By the store's whole title, "Planet Earth, Series 1" came after
+    /// "Planet Earth III", and its card reads only "Planet Earth".
+    func test_sort_goesByTheNameOnTheCard() {
+        let items = ["Planet Earth III", "Planet Earth, Series 1", "Planet Earth Diaries"].map {
+            makeItem(title: $0, year: 2006, type: MediaType.series)
+        }
+        XCTAssertEqual(LibraryViewModel.sort(items, by: .az).map(\.title),
+                       ["Planet Earth, Series 1", "Planet Earth Diaries", "Planet Earth III"])
+    }
+
+    /// iCloud returns titles in no order, so two of one name need one here.
+    func test_sort_putsFilmsOfOneNameInOrder() {
+        let items = [2021, 1984].map { makeItem(title: "Dune", year: $0, type: MediaType.film) }
+        XCTAssertEqual(LibraryViewModel.sort(items, by: .az).map(\.year), [1984, 2021])
+    }
+
     func test_sortByYear() {
         let items = [
             makeItem(title: "Heat", year: 1995, type: MediaType.film),
@@ -140,6 +156,7 @@ final class LibraryViewModelTests: XCTestCase {
         XCTAssertEqual(vm.page(for: nil, genre: nil).titles.map(\.title), ["Twin Peaks"])
         XCTAssertEqual(vm.page(for: list, genre: nil).titles.map(\.title), ["Gilda", "Twin Peaks"])
         XCTAssertEqual(vm.page(for: list, genre: nil).genres, ["Crime", "Drama"])
+        XCTAssertEqual(vm.sortedTitles.map(\.title), ["Gilda", "Laura", "Twin Peaks"])
     }
 
     /// A chosen genre can be missing from the next section. Applying it there
@@ -226,6 +243,7 @@ extension LibraryViewModelTests {
         let vm = makeLoaded(store)
         vm.add(.sample(genre: "Sci-Fi & Fantasy"))
         XCTAssertEqual(vm.items[0].genres, ["Sci-Fi", "Fantasy"])
+        XCTAssertEqual(Genre.tags(from: ["Nonfiction", "Documentary"]), ["Documentary"])
 
         // One from before keeps the tags someone chose. Loading saves nothing.
         await settle()

@@ -22,12 +22,6 @@ final class CloudKitService: LibraryStore {
         type == .film ? "MV-????" : "SV-????"
     }
 
-    nonisolated static func pruneStaleIDs(watchlist: Watchlist, liveITunesIDs: Set<String>) -> Watchlist {
-        var updated = watchlist
-        updated.itemIDs = watchlist.itemIDs.filter { liveITunesIDs.contains($0) }
-        return updated
-    }
-
     // MARK: - Loading
 
     /// Every record of one type.

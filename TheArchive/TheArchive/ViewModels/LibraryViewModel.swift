@@ -114,31 +114,40 @@ final class LibraryViewModel: ObservableObject {
         let hasFailed: Bool
     }
 
-    /// The last page made. The Library page is drawn again at every move of
-    /// focus, and sorting a few hundred titles by name takes most of a frame.
+    /// The last page made. Pages are drawn again at every move of focus, and
+    /// sorting a few hundred titles by name takes most of a frame.
     private var lastPage: (request: PageRequest, page: LibraryPage)?
 
     /// The page for a watchlist, or for the library section in `typeFilter`
     /// when no list is given. A list shows its films and TV shows together.
     func page(for list: Watchlist?, genre: String?) -> LibraryPage {
-        let request = PageRequest(items: items, list: list, type: typeFilter, genre: genre,
-                                  query: searchQuery, order: sortOrder, hasFailed: loadError != nil)
+        page(PageRequest(items: items, list: list, type: typeFilter, genre: genre,
+                         query: searchQuery, order: sortOrder, hasFailed: loadError != nil))
+    }
+
+    /// Every title, in the order the library is sorted in.
+    var sortedTitles: [LibraryItem] {
+        page(PageRequest(items: items, list: nil, type: .all, genre: nil,
+                         query: "", order: sortOrder, hasFailed: false)).titles
+    }
+
+    private func page(_ request: PageRequest) -> LibraryPage {
         if let lastPage, lastPage.request == request { return lastPage.page }
-        let page = makePage(for: list, genre: genre)
+        let page = Self.makePage(request)
         lastPage = (request, page)
         return page
     }
 
-    private func makePage(for list: Watchlist?, genre: String?) -> LibraryPage {
+    private static func makePage(_ request: PageRequest) -> LibraryPage {
         // The page then says that the library failed to load. Showing what was
         // added since would look like the rest had gone.
-        guard loadError == nil else { return LibraryPage(titles: [], genres: [], genre: nil) }
-        let section = list.map { Self.scope(items, to: $0) }
-            ?? Self.filter(items, type: typeFilter, genre: nil, query: "")
-        let genres = Self.genrePills(from: section)
-        let active = genre.flatMap { genres.contains($0) ? $0 : nil }
-        let titles = Self.filter(section, type: .all, genre: active, query: searchQuery)
-        return LibraryPage(titles: Self.sort(titles, by: sortOrder), genres: genres, genre: active)
+        guard !request.hasFailed else { return LibraryPage(titles: [], genres: [], genre: nil) }
+        let section = request.list.map { scope(request.items, to: $0) }
+            ?? filter(request.items, type: request.type, genre: nil, query: "")
+        let genres = genrePills(from: section)
+        let active = request.genre.flatMap { genres.contains($0) ? $0 : nil }
+        let titles = filter(section, type: .all, genre: active, query: request.query)
+        return LibraryPage(titles: sort(titles, by: request.order), genres: genres, genre: active)
     }
 
     func startMonitoring() {
@@ -295,19 +304,42 @@ final class LibraryViewModel: ObservableObject {
     }
 
     nonisolated static func sort(_ items: [LibraryItem], by order: SortOrder) -> [LibraryItem] {
-        // Reads numbers as numbers, as the Finder does. A plain comparison put
-        // season 10 of a show between its first and second.
-        func inOrder(_ lhs: LibraryItem, _ rhs: LibraryItem) -> Bool {
-            lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+        if case .newestAdded = order { return items.sorted { $0.dateAdded > $1.dateAdded } }
+
+        // By what a card shows: the name, then the season. By the store's whole
+        // titles, "Planet Earth, Series 1" came after "Planet Earth III".
+        struct Entry {
+            let item: LibraryItem
+            let name: String
+            let season: Double
         }
-        switch order {
-        case .az:          return items.sorted(by: inOrder)
-        case .za:          return items.sorted { inOrder($1, $0) }
-        // Titles from one year read A to Z.
-        case .yearNewest:  return items.sorted { $0.year == $1.year ? inOrder($0, $1) : $0.year > $1.year }
-        case .yearOldest:  return items.sorted { $0.year == $1.year ? inOrder($0, $1) : $0.year < $1.year }
-        case .newestAdded: return items.sorted { $0.dateAdded > $1.dateAdded }
+        let entries = items.map { item in
+            let title = SeasonTitle(item.title, type: item.type)
+            // A complete-series set has no number and follows the seasons.
+            return Entry(item: item, name: title.show, season: title.order ?? .infinity)
         }
+        func isAhead(_ lhs: Entry, _ rhs: Entry) -> Bool {
+            // Reads numbers as numbers, as the Finder does.
+            let names = lhs.name.localizedStandardCompare(rhs.name)
+            if names != .orderedSame { return names == .orderedAscending }
+            if lhs.season != rhs.season { return lhs.season < rhs.season }
+            // Two films can share a name.
+            return (lhs.item.year, lhs.item.title) < (rhs.item.year, rhs.item.title)
+        }
+        return entries.sorted { lhs, rhs in
+            switch order {
+            case .za:
+                return isAhead(rhs, lhs)
+            case .yearNewest where lhs.item.year != rhs.item.year:
+                return lhs.item.year > rhs.item.year
+            case .yearOldest where lhs.item.year != rhs.item.year:
+                return lhs.item.year < rhs.item.year
+            default:
+                // Titles from one year read A to Z.
+                return isAhead(lhs, rhs)
+            }
+        }
+        .map(\.item)
     }
 
     nonisolated static func genrePills(from items: [LibraryItem]) -> [String] {

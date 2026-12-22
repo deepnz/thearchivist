@@ -140,7 +140,6 @@ struct TheArchiveApp: App {
             let lists = try await TheArchiveApp.store.fetchAllWatchlists()
             libraryVM.load(items)
             watchlistVM.load(lists)
-            watchlistVM.pruneStale(liveITunesIDs: Set(libraryVM.items.map(\.iTunesID)))
         } catch {
             // Fetch failed — preserve existing local state rather than wiping it.
             print("loadData failed: \(error.localizedDescription)")

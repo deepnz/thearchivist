@@ -16,7 +16,9 @@ nonisolated enum Genre {
     private static let storeGenres = [
         "Action & Adventure": ["Action", "Adventure"],
         "Sci-Fi & Fantasy": ["Sci-Fi", "Fantasy"],
+        "Kids": ["Family"],
         "Kids & Family": ["Family"],
+        "Nonfiction": ["Documentary"],
         "Music Documentaries": ["Documentary", "Music"],
         "Music Feature Films": ["Music"],
     ]

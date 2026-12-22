@@ -13,7 +13,7 @@ server of mine in the middle.
 
 ## Features
 
-- Search millions of films and TV shows through the iTunes Search API
+- Search millions of films and TV series through the iTunes Search API
 - Sequential catalogue numbers, archive-style
 - Genre tagging, including custom genres
 - Watchlists, with a title free to belong to several at once

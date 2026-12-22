@@ -1,0 +1,98 @@
+name: tvOS preview
+
+# Temporary, for this pull request only: builds the branch, runs the unit
+# tests, then walks the app with the remote on a simulator and keeps the
+# screenshots. Removed before merging.
+on:
+  push:
+    branches: [claude/project-thread-fi39lj]
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PICK_SIMULATOR: |
+    udid=$(xcrun simctl list devices available -j \
+      | jq -r '[.devices | to_entries[] | select(.key | test("tvOS")) | .value[]
+                | select(.name | startswith("Apple TV"))] | last | .udid // empty')
+    xcrun simctl list devices | grep "$udid"
+    echo "UDID=$udid" >> "$GITHUB_ENV"
+
+jobs:
+  unit:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick an Apple TV simulator
+        run: eval "$PICK_SIMULATOR"
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test -project TheArchive/TheArchive.xcodeproj -scheme TheArchive \
+            -destination "id=$UDID" -derivedDataPath dd \
+            -parallel-testing-enabled NO \
+            | tee unit.log | grep -E "(warning|error):|Test Case .* (passed|failed)|Executed|\*\* " || true
+          exit "${PIPESTATUS[0]}"
+
+  walk:
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tests: test01_probe
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick an Apple TV simulator
+        run: eval "$PICK_SIMULATOR"
+
+      # The UI test target is still set up for iOS, and no scheme runs it, so
+      # both are adjusted here rather than in the project. The app gets sample
+      # search results, so the walk does not depend on the search services.
+      - name: Set up the UI test scheme
+        run: |
+          schemes=TheArchive/TheArchive.xcodeproj/xcshareddata/xcschemes
+          sed -e 's/297D62842F71F9060021A50A/297D628E2F71F9060021A50A/' \
+              -e 's/TheArchiveTests/TheArchiveUITests/g' \
+              "$schemes/TheArchive.xcscheme" > "$schemes/Preview.xcscheme"
+          cp .github/preview/WalkTests.swift TheArchive/TheArchiveUITests/
+          cp .github/preview/SampleSearch.swift TheArchive/TheArchive/Services/
+          sed -i '' 's/SearchViewModel(services: .live)/SearchViewModel(services: .preview)/' \
+              TheArchive/TheArchive/TheArchiveApp.swift
+
+      - name: Walk the app
+        env:
+          TEST_RUNNER_SHOT_DIR: /tmp/shots
+          TESTS: ${{ matrix.tests }}
+        run: |
+          set -o pipefail
+          only=()
+          for t in $TESTS; do only+=("-only-testing:TheArchiveUITests/WalkTests/$t"); done
+          xcodebuild test -project TheArchive/TheArchive.xcodeproj -scheme Preview \
+            -destination "id=$UDID" -derivedDataPath dd \
+            -parallel-testing-enabled NO "${only[@]}" \
+            SUPPORTED_PLATFORMS="appletvos appletvsimulator" TARGETED_DEVICE_FAMILY=3 \
+            TVOS_DEPLOYMENT_TARGET=17.0 \
+            | tee ui.log | grep -E "error:|TRACE|Test Case .* (passed|failed)|Executed|\*\* " || true
+          exit "${PIPESTATUS[0]}"
+
+      # Printed into the log as base64, at half size.
+      - name: Print the screenshots
+        if: always()
+        run: |
+          mkdir -p /tmp/print
+          for f in /tmp/shots/*.jpg; do
+            sips -Z 960 -s format jpeg -s formatOptions 70 "$f" --out "/tmp/print/$(basename "$f" .jpg)-half.jpg" > /dev/null
+          done
+          ls -l /tmp/print
+          for f in /tmp/print/*.jpg; do
+            echo "IMG-BEGIN $(basename "$f")"
+            base64 -b 8000 -i "$f"
+            echo "IMG-END $(basename "$f")"
+          done

@@ -13,12 +13,13 @@ protocol LibraryStore: AnyObject {
     /// apart.
     func nextCatalogID(type: MediaType, above highest: Int) async -> String
 
-    /// Saves a title and returns it carrying the stored record. Callers must
-    /// keep that record: without it, the next save is a second insert.
+    /// Saves a title and returns it as stored. Callers must keep what it
+    /// returns: it carries the record that the next save updates, and what
+    /// another Apple TV changed since this one loaded the title.
     func saveItem(_ item: LibraryItem) async throws -> LibraryItem
     func deleteItem(_ item: LibraryItem) async throws
 
-    /// Saves a list and returns it carrying the stored record, as `saveItem`.
+    /// Saves a list and returns it as stored, as `saveItem`.
     func saveWatchlist(_ list: Watchlist) async throws -> Watchlist
     func deleteWatchlist(_ list: Watchlist) async throws
 }

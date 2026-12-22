@@ -71,13 +71,23 @@ final class WatchlistViewModelTests: XCTestCase {
         XCTAssertEqual(store.savedLists.map(\.itemIDs), [["111"], ["111", "222", "333"]])
     }
 
-    /// Both Apple TVs' additions stay, and so do both of their removals.
-    func test_merge_keepsChangesFromBothSides() {
-        XCTAssertEqual(Watchlist.merge(["1", "2", "3"], with: ["1", "2", "4"], since: ["1", "2"]),
-                       ["1", "2", "4", "3"])
-        XCTAssertEqual(Watchlist.merge(["2"], with: ["1", "2", "4"], since: ["1", "2"]), ["2", "4"])
-        XCTAssertEqual(Watchlist.merge(["1", "2"], with: ["2"], since: ["1", "2"]), ["2"])
-        XCTAssertEqual(Watchlist.merge(["1", "3"], with: ["1", "2"], since: []), ["1", "2", "3"])
+    /// The first save brings back what another Apple TV did to the list. The
+    /// next one, for a title picked in the meantime, used to undo that.
+    func test_addsDuringASave_keepWhatAnotherAppleTVChanged() async {
+        let vm = makeViewModel(Watchlist(id: "a", name: "Noir", itemIDs: ["1", "2"]))
+        store.changeListElsewhere = { list in
+            list.name = "Film Noir"
+            list.itemIDs = list.itemIDs.filter { $0 != "1" && $0 != "9" } + ["9"]
+        }
+        store.isHolding = true
+        vm.add("3", to: "a")
+        await settle()
+        vm.add("4", to: "a")
+        await store.release()
+        XCTAssertEqual(store.savedLists.map(\.itemIDs), [["1", "2", "3"], ["2", "3", "9", "4"]])
+        XCTAssertEqual(store.savedLists.map(\.name), ["Noir", "Film Noir"])
+        XCTAssertEqual(vm.watchlists[0].itemIDs.sorted(), ["2", "3", "4", "9"])
+        XCTAssertEqual(vm.watchlists[0].name, "Film Noir")
     }
 
     /// A genre picked in one list must not narrow the next.

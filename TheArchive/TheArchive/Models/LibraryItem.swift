@@ -6,7 +6,7 @@ nonisolated enum MediaType: String, CaseIterable {
     case series = "series"
 }
 
-nonisolated struct LibraryItem: CatalogueTitle, Identifiable, Hashable {
+nonisolated struct LibraryItem: CatalogueTitle, StoredRecord, Identifiable, Hashable {
     let id: String            // CKRecord.ID recordName (UUID string)
     var catalogID: String     // display-only: MV-XXXX or SV-XXXX
     var iTunesID: String      // dedup + deep link key
@@ -35,6 +35,15 @@ nonisolated struct LibraryItem: CatalogueTitle, Identifiable, Hashable {
     /// that is only waiting for its number.
     var catalogLabel: String {
         catalogNumber == nil ? catalogID.replacingOccurrences(of: "?", with: "·") : catalogID
+    }
+
+    /// These are all that changes in a title once it is in the library.
+    func rebased(onto stored: LibraryItem, since base: LibraryItem?) -> LibraryItem {
+        var item = stored
+        if catalogID != base?.catalogID { item.catalogID = catalogID }
+        if genres != base?.genres { item.genres = genres }
+        if watched != base?.watched { item.watched = watched }
+        return item
     }
 
     // MARK: - CKRecord keys
@@ -96,7 +105,9 @@ nonisolated struct LibraryItem: CatalogueTitle, Identifiable, Hashable {
         self.year = year
         self.type = type
         self.artworkURL = artworkURL
-        self.genres = record[Keys.genres] as? [String] ?? []
+        // Titles added before the app had its own words for the store's genres
+        // get them here, and keep them once the title is next changed.
+        self.genres = Genre.tags(from: record[Keys.genres] as? [String] ?? [])
         self.watched = watchedInt == 1
         self.dateAdded = dateAdded
         self.ckRecord = record

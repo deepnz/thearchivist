@@ -53,4 +53,47 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(restored?.name, "Weekend")
         XCTAssertEqual(restored?.itemIDs, ["111", "222"])
     }
+
+    /// A title added before the app had its own words for the store's genres
+    /// gets them, and keeps the tags someone chose.
+    func test_libraryItem_fromARecord_hasTheAppsOwnTags() {
+        let record = makeFilm(genres: ["Action & Adventure", "Adventure", "Heist"]).toCKRecord()
+        XCTAssertEqual(LibraryItem(record: record)?.genres, ["Action", "Adventure", "Heist"])
+    }
+
+    // MARK: - Changes from two Apple TVs
+
+    private func makeFilm(genres: [String] = ["Drama"], watched: Bool = false) -> LibraryItem {
+        LibraryItem(id: "a", catalogID: "MV-0001", iTunesID: "1", title: "Topkapi", year: 1964,
+                    type: .film, artworkURL: "", genres: genres, watched: watched,
+                    dateAdded: Date(timeIntervalSince1970: 0))
+    }
+
+    func test_libraryItem_rebased_keepsWhatEachSideChanged() {
+        let stored = makeFilm(genres: ["Drama", "Heist"])
+        XCTAssertEqual(makeFilm(watched: true).rebased(onto: stored, since: makeFilm()),
+                       makeFilm(genres: ["Drama", "Heist"], watched: true))
+        // Where both changed the same thing, the change made here is the later.
+        XCTAssertEqual(makeFilm(genres: ["Comedy"]).rebased(onto: stored, since: makeFilm()).genres, ["Comedy"])
+        XCTAssertEqual(makeFilm().rebased(onto: stored, since: nil).genres, ["Drama"])
+    }
+
+    /// Titles added on either side stay, and titles removed on either are out.
+    func test_watchlist_rebased_keepsWhatEachSideChanged() {
+        func list(_ itemIDs: [String], name: String = "Noir") -> Watchlist {
+            Watchlist(id: "a", name: name, itemIDs: itemIDs)
+        }
+        let base = list(["1", "2"])
+        XCTAssertEqual(list(["1", "2", "3"]).rebased(onto: list(["1", "2", "4"]), since: base),
+                       list(["1", "2", "4", "3"]))
+        XCTAssertEqual(list(["2"]).rebased(onto: list(["1", "2", "4"]), since: base), list(["2", "4"]))
+        XCTAssertEqual(base.rebased(onto: list(["2"]), since: base), list(["2"]))
+        XCTAssertEqual(list(["1", "3"]).rebased(onto: list(["1", "2"]), since: nil), list(["1", "2", "3"]))
+
+        let renamed = list(["1", "2"], name: "Film Noir")
+        let longer = list(["1", "2", "3"])
+        let both = list(["1", "2", "3"], name: "Film Noir")
+        XCTAssertEqual(longer.rebased(onto: renamed, since: base), both)
+        XCTAssertEqual(renamed.rebased(onto: longer, since: base), both)
+    }
 }

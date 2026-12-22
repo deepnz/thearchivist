@@ -11,6 +11,9 @@ final class FakeStore: LibraryStore {
     var isOffline = false
     /// Holds calls back until `release()`.
     var isHolding = false
+    /// What another Apple TV changed in the meantime. A save brings it back.
+    var changeItemElsewhere: (inout LibraryItem) -> Void = { _ in }
+    var changeListElsewhere: (inout Watchlist) -> Void = { _ in }
 
     private(set) var savedItems: [LibraryItem] = []
     private(set) var deletedItemIDs: [String] = []
@@ -40,7 +43,8 @@ final class FakeStore: LibraryStore {
         try await answer()
         savedItems.append(item)
         var saved = item
-        saved.ckRecord = item.toCKRecord()
+        changeItemElsewhere(&saved)
+        saved.ckRecord = saved.toCKRecord()
         return saved
     }
 
@@ -53,7 +57,8 @@ final class FakeStore: LibraryStore {
         try await answer()
         savedLists.append(list)
         var saved = list
-        saved.ckRecord = list.toCKRecord()
+        changeListElsewhere(&saved)
+        saved.ckRecord = saved.toCKRecord()
         return saved
     }
 

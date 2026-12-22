@@ -56,7 +56,7 @@ CI runs them on an Apple TV simulator for every pull request
 
 ## Architecture
 
-MVVM, about 5,500 lines of Swift across 38 files. SwiftUI throughout, with no
+MVVM, about 5,500 lines of Swift across 39 files. SwiftUI throughout, with no
 third-party dependencies.
 
 ```
@@ -71,9 +71,10 @@ TheArchive/TheArchive/
 **Storage.** CloudKit's private database, one `LibraryItem` record per title and one
 `Watchlist` record per list. A `LibraryCounter` record hands out the sequential
 catalogue numbers. Records keep their `CKRecord` so updates carry the server change
-tag and don't clobber a newer write. Every edit shows at once and is saved behind it, one
-save at a time for each record (`SaveQueue`); one that fails is sent again when the
-connection returns, as long as the app is still open.
+tag and don't clobber a newer write: a save that meets one keeps what was changed on both
+sides (`StoredRecord`). Every edit shows at once and is saved behind it, one save at a
+time for each record (`SaveQueue`); one that fails is sent again when the connection
+returns, as long as the app is still open.
 
 **Network.** Title search goes to CheapCharts, which returns iTunes store IDs; the
 iTunes Search API stopped returning catalogue video in September 2026 (see

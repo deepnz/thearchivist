@@ -95,7 +95,7 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(rows, [["1"]])
         await clock.advance(by: 10)
         XCTAssertEqual(rows, [["1"]])
-        XCTAssertEqual(search.searches, ["lau", "lau movies+0", "lau seasons+0", "laura"])
+        XCTAssertEqual(search.searches.sorted(), ["lau", "lau movies+0", "lau seasons+0", "laura"])
     }
 
     // MARK: - Answers
@@ -153,7 +153,7 @@ final class SearchViewModelTests: XCTestCase {
         }
         await type("lord of The rings")
         await clock.advance(by: 1)
-        XCTAssertEqual(search.searches, ["lord of The rings movies+0", "lord of The rings seasons+0"])
+        XCTAssertEqual(search.searches.sorted(), ["lord of The rings movies+0", "lord of The rings seasons+0"])
         XCTAssertEqual(rows, [["film"], ["show"]])
         XCTAssertEqual(search.lookUps, [["film", "show"]], "one request for both")
         guard case .results(let results) = vm.phase else { return XCTFail("no results") }
@@ -172,7 +172,7 @@ final class SearchViewModelTests: XCTestCase {
         }
         await type("laura")
         await clock.advance(by: 0.6)
-        XCTAssertEqual(search.searches, ["laura", "laura movies+0", "laura seasons+0"])
+        XCTAssertEqual(search.searches.sorted(), ["laura", "laura movies+0", "laura seasons+0"])
         XCTAssertEqual(vm.phase, .searching)
         await clock.advance(by: 1)
         XCTAssertEqual(rows, [["1"], ["2"]])

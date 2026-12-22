@@ -238,21 +238,11 @@ extension LibraryViewModelTests {
     }
 
     /// "Action & Adventure" used to be a third genre beside Action and Adventure.
-    func test_storeGenres_becomeTheAppsOwnTags() async {
-        let store = FakeStore()
-        let vm = makeLoaded(store)
+    func test_storeGenres_becomeTheAppsOwnTags() {
+        let vm = makeLoaded(FakeStore())
         vm.add(.sample(genre: "Sci-Fi & Fantasy"))
         XCTAssertEqual(vm.items[0].genres, ["Sci-Fi", "Fantasy"])
         XCTAssertEqual(Genre.tags(from: ["Nonfiction", "Documentary"]), ["Documentary"])
-
-        // One from before keeps the tags someone chose. Loading saves nothing.
-        await settle()
-        let saves = store.savedItems.count
-        vm.load([makeItem(title: "Topkapi", year: 1964, type: .film,
-                          genres: ["Action & Adventure", "Adventure", "Heist"])])
-        await settle()
-        XCTAssertEqual(vm.items[0].genres, ["Action", "Adventure", "Heist"])
-        XCTAssertEqual(store.savedItems.count, saves)
     }
 
     /// Films and TV shows are numbered apart, each above the highest in use.
@@ -284,6 +274,25 @@ extension LibraryViewModelTests {
         XCTAssertTrue(vm.items[0].watched)
         XCTAssertEqual(store.savedItems.map(\.genres), [[], [], ["Mystery", "Drama"]])
         XCTAssertNotNil(vm.items[0].ckRecord)
+    }
+
+    /// The first save brings back what another Apple TV did to the title. The
+    /// next one, for an edit made in the meantime, must not undo that.
+    func test_editsDuringASave_keepWhatAnotherAppleTVChanged() async {
+        let store = FakeStore()
+        let vm = makeLoaded(store)
+        let id = vm.add(.sample(genre: "Drama")).id
+        await settle()
+        store.changeItemElsewhere = { $0.genres = ["Drama", "Mystery"] }
+        store.isHolding = true
+        vm.update(id) { $0.watched = true }
+        await settle()
+        vm.update(id) { $0.watched = false }
+        await store.release()
+        XCTAssertEqual(store.savedItems.map(\.genres), [["Drama"], ["Drama"], ["Drama", "Mystery"]])
+        XCTAssertEqual(store.savedItems.map(\.watched), [false, true, false])
+        XCTAssertEqual(vm.items[0].genres, ["Drama", "Mystery"])
+        XCTAssertFalse(vm.items[0].watched)
     }
 
     func test_update_withoutAChange_savesNothing() async {

@@ -112,18 +112,16 @@ final class WatchlistViewModel: ObservableObject {
         save(id)
     }
 
-    /// Saves a list as it is when its turn comes, and keeps the record the
-    /// store returns, so that the next save is an update rather than an insert
-    /// the store rejects as a duplicate.
+    /// Saves a list as it is when its turn comes.
     private func save(_ id: String) {
         queue.send(id) { [weak self] in
             guard let self, let sent = watchlists.first(where: { $0.id == id }) else { return }
             let saved = try await store.saveWatchlist(sent)
             guard let i = index(of: id) else { return }
-            watchlists[i].ckRecord = saved.ckRecord
-            // The stored list can also hold titles added on another Apple TV.
-            // Unless this list was edited meanwhile, it now shows them too.
-            if watchlists[i].itemIDs == sent.itemIDs { watchlists[i].itemIDs = saved.itemIDs }
+            // An edit made while the save was on its way stays, and has its own
+            // save waiting. The rest is as stored, with what another Apple TV
+            // changed.
+            watchlists[i] = watchlists[i].rebased(onto: saved, since: sent)
         }
     }
 

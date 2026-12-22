@@ -232,13 +232,6 @@ final class LibraryViewModel: ObservableObject {
     /// Takes in the library as the store has it, keeping what was added here
     /// while it could not be loaded.
     func load(_ stored: [LibraryItem]) {
-        // Titles added before the app had its own words for the store's genres
-        // get them here, and keep them once the title is next changed.
-        let stored = stored.map { item in
-            var item = item
-            item.genres = Genre.tags(from: item.genres)
-            return item
-        }
         let known = Set(stored.map(\.iTunesID))
         items = stored + items.filter { !known.contains($0.iTunesID) }
         hasLoaded = true
@@ -272,9 +265,9 @@ final class LibraryViewModel: ObservableObject {
         }
         guard let item = item(id) else { return }
         let saved = try await store.saveItem(item)
-        // Only the record is taken from the reply: an edit made while the save
-        // was on its way stays, and has its own save waiting.
-        if let i = index(of: id) { items[i].ckRecord = saved.ckRecord }
+        // An edit made while the save was on its way stays, and has its own save
+        // waiting. The rest is as stored, with what another Apple TV changed.
+        if let i = index(of: id) { items[i] = items[i].rebased(onto: saved, since: item) }
     }
 
     private func item(_ id: String) -> LibraryItem? { items.first { $0.id == id } }

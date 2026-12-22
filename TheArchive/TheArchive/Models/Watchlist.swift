@@ -1,7 +1,7 @@
 import Foundation
 import CloudKit
 
-nonisolated struct Watchlist: Identifiable, Hashable {
+nonisolated struct Watchlist: StoredRecord, Identifiable, Hashable {
     let id: String       // CKRecord.ID recordName (UUID string)
     var name: String
     /// The iTunes IDs of its titles. One that is not in the library stays here
@@ -18,13 +18,15 @@ nonisolated struct Watchlist: Identifiable, Hashable {
 
     func contains(iTunesID: String) -> Bool { itemIDs.contains(iTunesID) }
 
-    /// Combines two versions of a list that both started from `base`: what
-    /// either one added is in, and what either one removed is out.
-    static func merge(_ mine: [String], with theirs: [String], since base: [String]) -> [String] {
-        let removed = Set(base).subtracting(mine)
-        let kept = theirs.filter { !removed.contains($0) }
-        let known = Set(theirs).union(base)
-        return kept + mine.filter { !known.contains($0) }
+    /// Titles added on either side are in, and titles removed on either are out.
+    func rebased(onto stored: Watchlist, since base: Watchlist?) -> Watchlist {
+        var list = stored
+        if name != base?.name { list.name = name }
+        let before = Set(base?.itemIDs ?? [])
+        let removed = before.subtracting(itemIDs)
+        let known = before.union(stored.itemIDs)
+        list.itemIDs = stored.itemIDs.filter { !removed.contains($0) } + itemIDs.filter { !known.contains($0) }
+        return list
     }
 
     private enum Keys {

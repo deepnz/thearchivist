@@ -59,35 +59,41 @@ final class CloudKitService: LibraryStore {
         }
     }
 
+    // MARK: - Saving
+
+    /// Saves a title or a list and returns it as stored.
+    ///
+    /// Callers must keep what it returns, for its record above all: that is the
+    /// one carrying the change tag the next save has to present. A value without
+    /// a record is saved as a new one, which works only once.
+    private func save<Value: StoredRecord>(_ value: Value) async throws -> Value {
+        var saved = value
+        do {
+            saved.ckRecord = try await db.save(value.toCKRecord())
+        } catch let error as CKError where error.code == .serverRecordChanged {
+            // Another Apple TV on this account changed it since this one loaded
+            // it. Keep what each of them changed.
+            guard let stored = error.serverRecord.flatMap(Value.init(record:)) else { throw error }
+            saved = value.rebased(onto: stored, since: error.ancestorRecord.flatMap(Value.init(record:)))
+            saved.ckRecord = try await db.save(saved.toCKRecord())
+        } catch let error as CKError where error.code == .unknownItem {
+            // Another Apple TV deleted it, and it is still in use on this one.
+            // Saved as a new record, it is back on both.
+            saved.ckRecord = nil
+            saved.ckRecord = try await db.save(saved.toCKRecord())
+        }
+        return saved
+    }
+
+    // Logging in the functions below catches every failure in one place. The
+    // error is still rethrown, so that the caller can keep the change and send
+    // it again.
+
     // MARK: - Library Items
 
-    // Logging here catches every failure in one place. The error is still
-    // rethrown, so that the caller can keep the change and send it again.
-
-    /// Saves an item and returns it carrying the server's record.
-    ///
-    /// Callers must keep the returned value. A LibraryItem built from the
-    /// memberwise initialiser has no ckRecord, so toCKRecord() constructs a
-    /// fresh CKRecord with the same ID; saving that a second time is an insert,
-    /// and CloudKit rejects it with "record to insert already exists". Holding
-    /// the saved record means later edits are updates, and it preserves the
-    /// changeTag needed for conflict detection.
-    @discardableResult
     func saveItem(_ item: LibraryItem) async throws -> LibraryItem {
-        var saved = item
         do {
-            // Keep the record the server returns, not the one sent: it is the
-            // one carrying the change tag the next save has to present.
-            do {
-                saved.ckRecord = try await db.save(item.toCKRecord())
-            } catch let error as CKError where error.code == .serverRecordChanged {
-                // Another Apple TV on this account changed the title since this
-                // one loaded it. The latest change is the one to keep.
-                guard let server = error.serverRecord else { throw error }
-                saved.ckRecord = server
-                saved.ckRecord = try await db.save(saved.toCKRecord())
-            }
-            return saved
+            return try await save(item)
         } catch {
             AppEventLog.record(.saveItemFailure, error: error,
                                context: "\(item.catalogID) \(item.title)")
@@ -158,26 +164,9 @@ final class CloudKitService: LibraryStore {
 
     // MARK: - Watchlists
 
-    /// Saves a watchlist and returns it as stored, carrying the server's
-    /// record. See saveItem for why the caller must keep the returned value.
-    @discardableResult
     func saveWatchlist(_ list: Watchlist) async throws -> Watchlist {
-        var saved = list
         do {
-            do {
-                saved.ckRecord = try await db.save(list.toCKRecord())
-            } catch let error as CKError where error.code == .serverRecordChanged {
-                // Another Apple TV on this account changed the list since this
-                // one loaded it. Keep the titles added and removed on both.
-                guard let server = error.serverRecord,
-                      let theirs = Watchlist(record: server) else { throw error }
-                let base = error.ancestorRecord.flatMap(Watchlist.init(record:))
-                saved.itemIDs = Watchlist.merge(list.itemIDs, with: theirs.itemIDs,
-                                                since: base?.itemIDs ?? [])
-                saved.ckRecord = server
-                saved.ckRecord = try await db.save(saved.toCKRecord())
-            }
-            return saved
+            return try await save(list)
         } catch {
             AppEventLog.record(.saveWatchlistFailure, error: error, context: list.name)
             throw error

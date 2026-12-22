@@ -13,24 +13,21 @@ final class WalkTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = true
         try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
-        // Kept for the workflow, which seeds the version on master with it.
-        try? Self.sample.write(to: shots.appendingPathComponent("sample.json"))
     }
 
     // MARK: - Walks
 
     /// Finds out how the system search screen behaves in a test.
     func test01_probe() throws {
-        try launch(seeded: true)
+        try launch()
         snap("01-landing")
-        press(.up)
-        press(.right)
+        openSearchTab()
         snap("02-search")
         press(.down)
         snap("03-search-down")
         dump()
         type("batman")
-        Thread.sleep(forTimeInterval: 3)
+        settle(3)
         trace("typed")
         snap("04-typed")
         dump()
@@ -61,6 +58,431 @@ final class WalkTests: XCTestCase {
         snap("14-menu-from-results")
     }
 
+    /// Files search results: on a list, on a new list, and in the library only.
+    func test02_fileFromSearch() throws {
+        try launch()
+        openSearchTab()
+        press(.down)
+        type("batman")
+        settle(3)
+        press(.down)
+        expect("Batman", "down from the keyboard lands on the best match")
+        press(.right, times: 2)
+        let card = focusedName
+        press(.select)
+        expect("Add to Library", "a new title starts on Add to Library")
+        press(.down)
+        expect("Film Noir", "down reaches the first watchlist")
+        press(.select)
+        snap("21-on-a-list")
+        press(.down, times: 2)
+        press(.select)
+        snap("22-on-two-lists")
+        printStore("one title, on two lists")
+        press(.up, times: 3)
+        expect("In Your Library", "up returns to the library button")
+        press(.menu)
+        expect(card, "back returns to the same result")
+        snap("23-back-in-results")
+
+        press(.right)
+        press(.select)
+        press(.select)
+        expect("In Your Library", "a press adds it, and focus stays")
+        snap("24-added")
+        press(.down, until: "New List")
+        press(.select)
+        settle(1)
+        type("Gotham Nights")
+        type("\n")
+        settle(1.5)
+        expect("Gotham Nights", "focus is on the new list")
+        snap("25-new-list")
+        press(.menu)
+
+        press(.right)
+        press(.select)
+        press(.left)
+        snap("26-left-of-the-panel")
+        press(.right)
+        expect("Add to Library", "right returns to the panel")
+        press(.menu)
+        printStore("two titles")
+        press(.menu)
+        trace("back from the results")
+        press(.menu)
+        trace("back again")
+        snap("27-out-of-search")
+    }
+
+    /// A row that goes on: more titles arrive before focus reaches its end.
+    func test03_searchPaging() throws {
+        try launch()
+        openSearchTab()
+        press(.down)
+        type("batman")
+        settle(3)
+        press(.down)
+        press(.right, times: 12)
+        snap("31-page-one")
+        press(.right, times: 12)
+        snap("32-page-two")
+        press(.right, times: 24)
+        expect("Lost Case 25", "the row runs to its last title")
+        snap("33-row-end")
+        press(.down)
+        trace("down from the far end of the films")
+        snap("34-down-from-the-end")
+        press(.up)
+        press(.menu)
+        trace("back from the end of a row")
+        snap("35-back-from-the-end")
+    }
+
+    /// What Search says when there is nothing to show.
+    func test04_searchMessages() throws {
+        try launch()
+        openSearchTab()
+        press(.down)
+        snap("41-search-start")
+        for (i, query) in ["zz", "down", "busy", "offline"].enumerated() {
+            type(query)
+            settle(5)
+            snap("4\(i + 2)-\(query)")
+            press(.down)
+            trace("down on \(query)")
+            press(.up)
+            erase(query.count)
+        }
+        type("batman")
+        settle(3)
+        snap("46-search-recovered")
+    }
+
+    /// From an empty list, to Search, to a title on that list.
+    func test05_searchForAList() throws {
+        try launch()
+        press(.left, until: "To Watch Next", then: .down)
+        snap("51-empty-list")
+        press(.right)
+        expect("Add Titles", "right of an empty list is its Add Titles button")
+        press(.select)
+        settle(1)
+        snap("52-add-titles")
+        press(.up)
+        expect("Done", "up from the grid is Done")
+        press(.left)
+        expect("Search Apple TV", "left of Done is Search Apple TV")
+        press(.select)
+        settle(1.5)
+        trace("in Search")
+        snap("53-search-for-a-list")
+        press(.down)
+        type("batman")
+        settle(3)
+        press(.down)
+        press(.select)
+        expect("To Watch Next", "the page starts on the list someone came from")
+        snap("54-title-for-a-list")
+        press(.select)
+        snap("55-title-on-the-list")
+        press(.menu)
+        press(.menu)
+        press(.menu)
+        trace("on the way back")
+        press(.up, times: 2)
+        press(.left)
+        snap("56-library-again")
+        press(.down)
+        expect("Batman", "the list now shows the title")
+        printStore("To Watch Next has one title")
+    }
+
+    /// Picks titles for a list, and takes one back.
+    func test06_addTitles() throws {
+        try launch()
+        press(.left, until: "Film Noir", then: .down)
+        press(.right)
+        let first = focusedName
+        press(.up, until: "Add Titles")
+        press(.select)
+        settle(1)
+        expect("12 Angry Men", "focus starts on the first title")
+        press(.select)
+        press(.right)
+        press(.select)
+        press(.right)
+        press(.select)
+        snap("61-three-picked")
+        press(.select)
+        snap("62-one-taken-back")
+        press(.down, times: 2)
+        snap("63-further-down")
+        press(.up, until: "Done")
+        press(.select)
+        settle(1)
+        trace("after Done; the list started with \(first)")
+        snap("64-list-with-more")
+        printStore("Film Noir has eight titles")
+    }
+
+    /// A new list, from the sidebar, filled without leaving it.
+    func test07_newList() throws {
+        try launch()
+        press(.left, until: "New List", then: .down)
+        press(.select)
+        settle(1)
+        snap("71-name-the-list")
+        type("Desert Island")
+        snap("72-name-typed")
+        type("\n")
+        settle(1.5)
+        expect("Add Titles", "a new list goes on to its Add Titles button")
+        snap("73-new-list")
+        press(.select)
+        settle(1)
+        press(.select)
+        press(.right)
+        press(.select)
+        press(.menu)
+        settle(1)
+        expect("12 Angry Men", "back lands on the list's first title")
+        snap("74-filled")
+        press(.left)
+        expect("Desert Island", "left is the list in the sidebar")
+        printStore("Desert Island has two titles")
+
+        // Back on the keyboard makes nothing.
+        press(.down)
+        press(.select)
+        settle(1)
+        press(.menu)
+        settle(1)
+        expect("New List", "back on the keyboard returns to New List")
+        printStore("still six lists")
+    }
+
+    /// Everything on a title's page, opened from the Library.
+    func test08_titleFromLibrary() throws {
+        try launch()
+        press(.right)
+        press(.right)
+        let opened = focusedName
+        press(.select)
+        settle(1)
+        expect("Open in Apple TV", "a title in the library starts on Open in Apple TV")
+        snap("81-title-page")
+        press(.right)
+        press(.select)
+        snap("82-watched")
+        press(.down)
+        trace("down from Mark Watched")
+        press(.left, times: 3)
+        press(.right)
+        press(.select)
+        snap("83-genre")
+        press(.down, times: 3)
+        press(.right, times: 6)
+        snap("84-add-genre")
+        press(.up, times: 4)
+        press(.right, until: "Film Noir")
+        press(.select)
+        snap("85-on-a-list")
+        press(.up)
+        expect("In Your Library", "up from the lists is the library button")
+        press(.select)
+        settle(1)
+        snap("86-remove-asks")
+        press(.menu)
+        settle(1)
+        expect("In Your Library", "cancelling returns to the button")
+        press(.select)
+        settle(1)
+        press(.up, until: "Remove")
+        press(.select)
+        settle(1.5)
+        trace("after removing \(opened)")
+        snap("87-after-removing")
+        printStore("17 titles")
+    }
+
+    /// Taking a title off the list that is open.
+    func test09_takeOffTheOpenList() throws {
+        try launch()
+        press(.left, until: "Film Noir", then: .down)
+        press(.right)
+        press(.right)
+        let taken = focusedName
+        press(.select)
+        settle(1)
+        press(.right, until: "Film Noir")
+        press(.select)
+        snap("91-taken-off")
+        press(.menu)
+        settle(1)
+        trace("after taking \(taken) off")
+        snap("92-next-title")
+        press(.left)
+        expect("Film Noir", "left is still the open list")
+    }
+
+    /// A few hundred titles: scrolling, and the way back up.
+    func test10_longLibrary() throws {
+        try launch(Self.library(of: 240))
+        trace("landed")
+        press(.down, times: 14)
+        snap("101-deep")
+        let deep = focusedName
+        press(.up)
+        press(.menu)
+        settle(1)
+        expect("A Title 001", "back goes to the top of the grid first")
+        snap("102-top")
+        press(.menu)
+        settle(1)
+        trace("back again")
+        snap("103-tab-bar")
+        press(.down)
+        trace("down from the tab bar, after \(deep)")
+        press(.down, times: 6)
+        press(.left, until: "All Titles")
+        press(.right)
+        trace("right from the sidebar, after six rows")
+        snap("104-from-the-sidebar")
+    }
+
+    /// Renaming and deleting a list.
+    func test11_renameAndDelete() throws {
+        try launch()
+        press(.left, until: "Weekend Picks", then: .down)
+        press(.right)
+        press(.up, until: "Add Titles")
+        press(.right)
+        expect("Rename", "Rename is next to Add Titles")
+        press(.select)
+        settle(1)
+        snap("111-rename")
+        erase(13)
+        type("Friday Night\n")
+        settle(1.5)
+        expect("Rename", "focus is still on Rename")
+        snap("112-renamed")
+        press(.right)
+        press(.select)
+        settle(1)
+        snap("113-delete-asks")
+        press(.up, until: "Delete")
+        press(.select)
+        settle(1.5)
+        trace("after deleting")
+        snap("114-deleted")
+        printStore("four lists")
+    }
+
+    /// Every way round the Library page.
+    func test12_libraryPage() throws {
+        try launch()
+        expectFocus("landing")
+        snap("121-landing")
+        press(.up)
+        trace("up from the first row")
+        snap("122-genres")
+        press(.right, times: 2)
+        snap("123-genre-chosen")
+        press(.down)
+        trace("down into the filtered grid")
+        press(.up)
+        press(.left, times: 2)
+        press(.up)
+        trace("up from the genres")
+        press(.select)
+        settle(1)
+        snap("124-sort")
+        press(.menu)
+        press(.up)
+        trace("tab bar")
+        press(.down)
+        trace("down from the tab bar")
+        press(.left)
+        trace("the sidebar")
+        press(.down)
+        snap("125-films")
+        press(.down)
+        snap("126-tv-shows")
+        press(.down)
+        snap("127-first-list")
+        press(.right)
+        trace("right from the first list")
+        press(.up)
+        press(.up)
+        trace("up into the list's buttons")
+        snap("128-list-buttons")
+    }
+
+    /// A library with nothing in it.
+    func test13_emptyLibrary() throws {
+        try launch(nil)
+        expect("Search Apple TV", "an empty library starts on its Search button")
+        snap("131-empty")
+        press(.select)
+        settle(1.5)
+        trace("in Search")
+        press(.down)
+        type("batman")
+        settle(3)
+        press(.down)
+        press(.select)
+        settle(1)
+        snap("132-no-lists")
+        press(.select)
+        press(.menu)
+        press(.menu)
+        press(.menu)
+        press(.up, times: 2)
+        press(.left)
+        press(.down)
+        snap("133-one-title")
+        printStore("one title")
+    }
+
+    /// The real search services, for how it looks with real artwork.
+    func test14_live() throws {
+        try launch(Self.sample, "-live")
+        openSearchTab()
+        press(.down)
+        type("star wars")
+        settle(9)
+        snap("141-live-star-wars")
+        press(.down)
+        press(.right)
+        snap("142-live-results")
+        press(.select)
+        settle(3)
+        snap("143-live-title")
+        press(.down)
+        press(.select)
+        snap("144-live-listed")
+        press(.menu)
+        press(.down)
+        press(.select)
+        settle(3)
+        snap("145-live-show")
+        press(.menu)
+        press(.menu)
+        trace("after two backs")
+        erase(9)
+        type("the office")
+        settle(12)
+        snap("146-live-the-office")
+    }
+
+    private func openSearchTab() {
+        press(.up, until: "Library")
+        press(.right)
+        settle(1)
+        trace("Search tab")
+    }
+
     private func dump() {
         for line in app.debugDescription.split(separator: "\n").prefix(160) { print("TRACE | \(line)") }
     }
@@ -70,6 +492,31 @@ final class WalkTests: XCTestCase {
         let field = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.textFields.firstMatch
         print("TRACE typing into \(field.exists ? String(describing: field.elementType.rawValue) : "nothing")")
         if field.exists { field.typeText(text) } else { app.typeText(text) }
+    }
+
+    private func erase(_ count: Int) {
+        type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count))
+    }
+
+    private func settle(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
+
+    // MARK: - Checks
+
+    private func expect(_ text: String, _ what: String) {
+        let label = focusedLabel
+        let isRight = label.contains(text)
+        print("TRACE \(isRight ? "OK  " : "FAIL") \(what): focus is '\(label)'\(isRight ? "" : ", not '\(text)'")")
+        XCTAssertTrue(isRight, "\(what): focus is '\(label)', not '\(text)'")
+    }
+
+    private func expectFocus(_ what: String) {
+        print("TRACE \(focusedLabel.isEmpty ? "FAIL" : "OK  ") \(what): focus is '\(focusedLabel)'")
+        XCTAssertFalse(focusedLabel.isEmpty, "\(what): nothing has focus")
+    }
+
+    /// The title at the front of a card's label.
+    private var focusedName: String {
+        String(focusedLabel.split(separator: ",").first ?? "")
     }
 
     // MARK: - Remote
@@ -86,7 +533,13 @@ final class WalkTests: XCTestCase {
 
     /// Presses until the label in focus contains `text`.
     private func press(_ button: XCUIRemote.Button, until text: String) {
-        for _ in 0..<10 where !focusedLabel.contains(text) { press(button) }
+        for _ in 0..<12 where !focusedLabel.contains(text) { press(button) }
+    }
+
+    /// One press to get to a column, then on through it.
+    private func press(_ button: XCUIRemote.Button, until text: String, then next: XCUIRemote.Button) {
+        press(button)
+        press(next, until: text)
     }
 
     private var focused: XCUIElement {
@@ -122,38 +575,63 @@ final class WalkTests: XCTestCase {
 
     // MARK: - Launch and sample data
 
-    private func launch(seeded: Bool, _ arguments: String...) throws {
+    private func launch(_ library: Data? = WalkTests.sample, _ arguments: String...) throws {
         app = XCUIApplication()
         app.launch()
-        Thread.sleep(forTimeInterval: 2)
+        settle(2)
         app.terminate()
-        try seed(seeded ? Self.sample : nil)
+        try store().map { try write(library, to: $0) } ?? XCTFail("No container for \(bundleID)")
 
         app = XCUIApplication()
         app.launchArguments = arguments
         app.launch()
-        Thread.sleep(forTimeInterval: 4)
+        settle(4)
         trace("launch \(arguments.joined(separator: " "))")
     }
 
-    /// Writes the simulator's local store, or removes it for an empty library.
-    private func seed(_ json: Data?) throws {
+    /// The simulator's local store, in the app's container.
+    private func store() throws -> URL? {
         let apps = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
         for dir in try FileManager.default.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil) {
             let meta = dir.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist")
             guard NSDictionary(contentsOf: meta)?["MCMMetadataIdentifier"] as? String == bundleID else { continue }
             let documents = dir.appendingPathComponent("Documents")
             try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
-            let file = documents.appendingPathComponent("sim-dev-store.json")
-            if let json {
-                try json.write(to: file)
-            } else {
-                try? FileManager.default.removeItem(at: file)
-            }
-            print("TRACE seeded \(json?.count ?? 0) bytes")
-            return
+            return documents.appendingPathComponent("sim-dev-store.json")
         }
-        XCTFail("No container for \(bundleID) under \(apps.path)")
+        return nil
+    }
+
+    /// Fills the store, or removes it for an empty library.
+    private func write(_ library: Data?, to file: URL) throws {
+        if let library {
+            try library.write(to: file)
+        } else {
+            try? FileManager.default.removeItem(at: file)
+        }
+        print("TRACE seeded \(library?.count ?? 0) bytes")
+    }
+
+    /// What the app has saved, to compare with what the screen said.
+    private func printStore(_ expected: String) {
+        guard let file = try? store(), let data = try? Data(contentsOf: file),
+              let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = saved["items"] as? [[String: Any]], let lists = saved["lists"] as? [[String: Any]]
+        else { return print("TRACE STORE unreadable; expected \(expected)") }
+        let new = items.suffix(3).map { "\($0["catalogID"] ?? "-") \($0["title"] ?? "?") watched=\($0["watched"] ?? "?") \($0["genres"] ?? "")" }
+        let onLists = lists.map { "\($0["name"] ?? "?"): \(($0["itemIDs"] as? [String])?.joined(separator: " ") ?? "")" }
+        print("TRACE STORE expected \(expected). \(items.count) titles, last \(new); \(lists.count) lists \(onLists)")
+    }
+
+    /// Titles that sort in the order they are numbered.
+    private static func library(of count: Int) -> Data {
+        let items: [[String: Any]] = (1...count).map { i in
+            ["id": "item-\(i)", "catalogID": String(format: "MV-%04d", i), "iTunesID": "\(i)",
+             "title": String(format: "A Title %03d", i), "artworkURL": "", "type": i % 6 == 0 ? "series" : "film",
+             "year": 1940 + i % 80, "genres": [["Drama", "Crime", "Comedy", "Horror"][i % 4]],
+             "watched": i % 5 == 2, "dateAdded": 800_000_000.0 + Double(i) * 86_400]
+        }
+        return try! JSONSerialization.data(withJSONObject: ["items": items, "lists": [[String: Any]]()])
     }
 
     private static let sample: Data = {

@@ -652,6 +652,27 @@ final class WalkTests: XCTestCase {
         snap("159-live-add-titles")
     }
 
+    /// How Search was before, for comparison. Runs on master, with
+    /// WITHOUT_SAMPLES=1.
+    func test90_before() throws {
+        try launch()
+        press(.up, until: "Library")
+        press(.right)
+        settle(1)
+        press(.down)
+        press(.select)
+        settle(1.5)
+        type("star wars\n")
+        settle(12)
+        snap("901-before-results")
+        press(.down)
+        press(.right)
+        snap("902-before-choosing")
+        press(.select)
+        settle(1.5)
+        snap("903-before-asks")
+    }
+
     /// Presses the button of an alert, whichever way its buttons lie.
     private func choose(_ button: String) {
         for direction in [XCUIRemote.Button.right, .left, .left, .down, .up] where focusedLabel != button {

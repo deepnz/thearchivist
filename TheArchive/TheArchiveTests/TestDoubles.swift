@@ -106,37 +106,42 @@ final class TestClock {
 final class FakeSearch {
     typealias Page = CheapChartsService.Page
 
-    /// Answers a search. Throws to make it fail.
+    /// Answers a search. Throws to make it fail. Of a page for one kind of
+    /// title, only that kind is passed on, as the service would.
     var answer: (_ query: String, _ kind: CheapChartsService.ItemType, _ offset: Int) throws -> Page
         = { _, _, _ in Page(candidates: [], more: []) }
 
     private(set) var searches: [String] = []
+    private(set) var lookUps: [[String]] = []
 
     var services: TitleSearch {
         TitleSearch(
             find: { query, kind, offset in
-                self.searches.append(offset == 0 ? query : "\(query) \(kind.rawValue)+\(offset)")
-                return try self.answer(query, kind, offset)
+                self.searches.append(kind == .all ? query : "\(query) \(kind.rawValue)+\(offset)")
+                let page = try self.answer(query, kind, offset)
+                guard kind != .all else { return page }
+                return Page(candidates: page.candidates.filter { .init($0.type) == kind },
+                            more: page.more.filter { .init($0) == kind })
             },
-            lookUp: { ids in ids.map { self.title($0) } }
+            lookUp: { ids in
+                self.lookUps.append(ids)
+                return ids.compactMap { self.known[$0] }
+            }
         )
     }
 
     /// The titles a page is made of. Candidates are looked up by ID later, so
     /// they are remembered here.
     func page(_ titles: [(id: String, title: String, type: MediaType)], more: Set<MediaType> = []) -> Page {
-        let candidates = titles.map {
-            CheapChartsService.Candidate(storeID: $0.id, title: $0.title, year: 1990, type: $0.type)
+        for title in titles {
+            known[title.id] = .sample(id: title.id, title: title.title, type: title.type)
         }
-        for candidate in candidates { known[candidate.storeID] = candidate }
-        return Page(candidates: candidates, more: more)
+        return Page(candidates: titles.map {
+            .init(storeID: $0.id, title: $0.title, year: 1990, type: $0.type)
+        }, more: more)
     }
 
-    private var known: [String: CheapChartsService.Candidate] = [:]
-
-    private func title(_ id: String) -> iTunesResult {
-        .sample(id: id, title: known[id]?.title ?? "", type: known[id]?.type ?? .film)
-    }
+    private var known: [String: iTunesResult] = [:]
 }
 
 extension iTunesResult {

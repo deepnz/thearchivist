@@ -112,6 +112,10 @@ struct LibrarySectionView: View {
 
     // MARK: - Title row
 
+    /// The same for every button in the row. Icons differ in height, and made
+    /// Delete taller than its neighbours.
+    private static let buttonHeight: CGFloat = 48
+
     private var titleRow: some View {
         HStack(spacing: 14) {
             Text(title)
@@ -161,7 +165,7 @@ struct LibrarySectionView: View {
                 .font(ArchiveTheme.captionFont())
                 .foregroundColor(tint)
                 .padding(.horizontal, 18)
-                .padding(.vertical, 12)
+                .frame(height: Self.buttonHeight)
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
                         .strokeBorder(ArchiveTheme.border, lineWidth: 1)
@@ -188,7 +192,7 @@ struct LibrarySectionView: View {
             }
             .foregroundColor(ArchiveTheme.textMuted)
             .padding(.horizontal, 22)
-            .padding(.vertical, 12)
+            .frame(height: Self.buttonHeight)
             .overlay(
                 RoundedRectangle(cornerRadius: 4)
                     .strokeBorder(ArchiveTheme.border, lineWidth: 1)

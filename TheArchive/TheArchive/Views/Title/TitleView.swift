@@ -2,12 +2,6 @@ import Accessibility
 import SwiftUI
 import UIKit
 
-private let predefinedGenres = [
-    "Action","Adventure","Animation","Biography","Comedy","Crime",
-    "Documentary","Drama","Fantasy","Horror","Mystery","Romance",
-    "Sci-Fi","Thriller","War","Western"
-]
-
 /// What can have focus on a title's page.
 enum TitleFocus: Hashable {
     case openInAppleTV, watched
@@ -35,6 +29,7 @@ struct TitleView: View {
 
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
+    @EnvironmentObject var searchVM: SearchViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -44,6 +39,10 @@ struct TitleView: View {
     /// What the last press did. It takes the place of the hint for the control
     /// pressed, until focus moves on.
     @State private var outcome: (focus: TitleFocus, text: String)? = nil
+
+    /// The description and the like, for a title opened from the library, which
+    /// does not keep them. A search result comes with its own.
+    @State private var details: iTunesResult? = nil
 
     @State private var prompt: TextPrompt? = nil
     @State private var asksToRemove = false
@@ -97,6 +96,10 @@ struct TitleView: View {
             hasOpened = true
             let start = startingFocus
             DispatchQueue.main.async { focus = start }
+        }
+        .task {
+            guard case .library = origin else { return }
+            details = await searchVM.details(of: title.id)
         }
         .alert("Remove from Library?", isPresented: $asksToRemove) {
             Button("Remove", role: .destructive) { remove() }
@@ -175,7 +178,7 @@ struct TitleView: View {
 
     private func askForGenre() {
         prompt = TextPrompt(placeholder: "Name for the genre",
-                            onDone: { actions.add(genre: $0, known: predefinedGenres) })
+                            onDone: { actions.add(genre: $0, known: Genre.common) })
     }
 
     private func tryAgain() {
@@ -230,18 +233,25 @@ struct TitleView: View {
                     fact("TYPE", title.type == .film ? "Film" : "TV Show")
                     if title.year > 0 { fact("YEAR", title.yearText) }
                 }
-                if title.rating != nil || title.length != nil {
-                    GridRow {
-                        if let rating = title.rating { fact("RATED", rating) }
-                        if let length = title.length { fact("LENGTH", length) }
-                    }
-                }
+                ratingAndLength(of: title)
                 if let item {
                     GridRow {
                         fact("ADDED", item.dateAdded.formatted(.dateTime.day().month(.abbreviated).year()))
                             .gridCellColumns(2)
                     }
                 }
+                // Last, as they arrive once the page is open.
+                if let details { ratingAndLength(of: details) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func ratingAndLength(of title: iTunesResult) -> some View {
+        if title.rating != nil || title.length != nil {
+            GridRow {
+                if let rating = title.rating { fact("RATED", rating) }
+                if let length = title.length { fact("LENGTH", length) }
             }
         }
     }
@@ -287,15 +297,12 @@ struct TitleView: View {
                 .padding(.top, 16)
 
             if let synopsis = title.synopsis {
-                Text(synopsis)
-                    .font(ArchiveTheme.bodyFont(size: ArchiveTheme.calloutSize))
-                    .foregroundColor(ArchiveTheme.textPrimary.opacity(0.85))
-                    .lineSpacing(6)
-                    .lineLimit(8)
+                description(synopsis)
                     .padding(.top, 24)
             }
 
-            HStack(spacing: 16) {
+            // Far enough apart for the one in focus to grow.
+            HStack(spacing: 24) {
                 Button(action: openInAppleTV) {
                     // One filled button on the page: the thing to do next.
                     ArchiveButtonLabel(title: "Open in Apple TV", isFilled: item != nil, expands: true)
@@ -322,8 +329,24 @@ struct TitleView: View {
                     .padding(.top, 32)
                     .transition(.opacity)
             }
+
+            // Below the controls, which it would push down as it arrives.
+            if let synopsis = details?.synopsis {
+                description(synopsis)
+                    .padding(.top, 32)
+                    .transition(.opacity)
+            }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: item == nil)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: details == nil)
+    }
+
+    private func description(_ text: String) -> some View {
+        Text(text)
+            .font(ArchiveTheme.bodyFont(size: ArchiveTheme.calloutSize))
+            .foregroundColor(ArchiveTheme.textPrimary.opacity(0.85))
+            .lineSpacing(6)
+            .lineLimit(8)
     }
 
     /// The title's catalogue number, stamped in when it gets one.
@@ -355,7 +378,7 @@ struct TitleView: View {
                 .foregroundColor(ArchiveTheme.textMuted)
                 .kerning(3)
             FlowLayout(spacing: 12) {
-                ForEach(predefinedGenres + item.genres.filter { !predefinedGenres.contains($0) }, id: \.self) { genre in
+                ForEach(Genre.common + item.genres.filter { !Genre.common.contains($0) }, id: \.self) { genre in
                     let isOn = item.genres.contains(genre)
                     Button { actions.toggle(genre: genre) } label: {
                         chip(genre, tint: isOn ? ArchiveTheme.accent : ArchiveTheme.textMuted, isOn: isOn)

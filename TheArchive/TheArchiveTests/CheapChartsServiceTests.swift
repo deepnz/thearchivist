@@ -22,6 +22,15 @@ final class CheapChartsServiceTests: XCTestCase {
         XCTAssertTrue(str.contains("offset=40"))
     }
 
+    func test_isSlowTogether_onlyWithTheWordThe() {
+        for query in ["the office", "Lord of The Rings", "the"] {
+            XCTAssertTrue(CheapChartsService.isSlowTogether(query), query)
+        }
+        for query in ["them", "blithe spirit", "a star is born", ""] {
+            XCTAssertFalse(CheapChartsService.isSlowTogether(query), query)
+        }
+    }
+
     // MARK: - Decoding
 
     /// Shape captured from a live response.

@@ -33,10 +33,9 @@ enum CheapChartsService {
     }
 
     nonisolated enum Failure: Error, Equatable {
-        /// The search went through and the service could not run it. It answers
-        /// HTTP 200 with an error inside, for "the office" about one time in
-        /// three, and the same search usually works a second later. Read as an
-        /// empty result, that told people the show does not exist.
+        /// The search went through and the service could not run it, which it
+        /// says inside an HTTP 200 answer. Read as an empty result, that told
+        /// people that The Office does not exist. See `isSlowTogether`.
         case searchFailed
         /// More than 30 requests in a minute.
         case tooManyRequests
@@ -61,6 +60,16 @@ enum CheapChartsService {
         let type: MediaType
     }
 
+    /// Whether films and TV shows are better asked for separately.
+    ///
+    /// With the word "the" in it, a search of "all" takes the service about
+    /// three seconds, and often fails. Films and seasons by themselves take one
+    /// second each. (December 2026: 14 of 35 failed, against 1 of 40. Without
+    /// the word, "all" took one second as well, and none of 14 failed.)
+    static func isSlowTogether(_ query: String) -> Bool {
+        query.lowercased().split(separator: " ").contains("the")
+    }
+
     static func searchURL(
         query: String,
         itemType: ItemType = .all,
@@ -72,9 +81,9 @@ enum CheapChartsService {
             URLQueryItem(name: "action", value: "search"),
             URLQueryItem(name: "store", value: "itunes"),
             URLQueryItem(name: "country", value: country),
-            // "all" spans movies and seasons, so a new search is one request.
-            // The narrower values return the same titles in the same order,
-            // and fetch the later pages of one kind.
+            // "all" spans movies and seasons, so most new searches are one
+            // request. The narrower values return the same titles in the same
+            // order, and fetch the later pages of one kind.
             URLQueryItem(name: "itemType", value: itemType.rawValue),
             URLQueryItem(name: "query", value: query),
             URLQueryItem(name: "limit", value: String(pageSize)),

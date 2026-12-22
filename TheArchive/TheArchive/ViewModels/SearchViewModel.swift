@@ -82,6 +82,7 @@ final class SearchViewModel: ObservableObject {
 
     /// Answers so far, so deleting a letter brings back the last one at once.
     private var answers: [String: SearchResults] = [:]
+    private var details: [String: iTunesResult] = [:]
 
     /// The clock can be replaced for tests.
     init(services: TitleSearch,
@@ -140,9 +141,7 @@ final class SearchViewModel: ObservableObject {
 
     private func run(_ text: String, key: String, asked: Bool) async {
         do {
-            let delay = asked ? pacer.delayWhenAsked(at: now())
-                              : pacer.delayWhileTyping(text, at: now())
-            if delay > 0 { try await sleep(delay) }
+            if !asked { try await sleep(pacer.delayWhileTyping(text, at: now())) }
             try Task.checkCancellation()
             isWaiting = false
             let answer = try await results(for: text)
@@ -166,7 +165,7 @@ final class SearchViewModel: ObservableObject {
     }
 
     private func results(for text: String) async throws -> SearchResults {
-        let page = try await find(text, .all, offset: 0)
+        let page = try await findBoth(text)
         let ranked = SearchRanking.rank(page.candidates, for: text)
         let titles = try await lookUp(ranked)
 
@@ -185,25 +184,52 @@ final class SearchViewModel: ObservableObject {
         return SearchResults(query: text, rows: rows)
     }
 
-    /// Asks CheapCharts, twice more if it could not run the search. See
-    /// `CheapChartsService.Failure.searchFailed`.
+    /// The first page of films and of TV shows: in one request, or in two if one
+    /// would be slow or has failed.
+    private func findBoth(_ text: String) async throws -> CheapChartsService.Page {
+        if !CheapChartsService.isSlowTogether(text) {
+            do {
+                return try await ask(text, .all, offset: 0)
+            } catch CheapChartsService.Failure.searchFailed {}
+        }
+        async let films = find(text, .movies, offset: 0)
+        async let shows = find(text, .seasons, offset: 0)
+        let pages = try await [films, shows]
+        return .init(candidates: pages.flatMap(\.candidates),
+                     more: pages.reduce(into: []) { $0.formUnion($1.more) })
+    }
+
+    /// Asks CheapCharts for one kind of title, and once more if it could not
+    /// run the search.
     private func find(_ text: String, _ kind: CheapChartsService.ItemType,
                       offset: Int) async throws -> CheapChartsService.Page {
-        for pause in [0.8, 1.6] {
-            do {
-                pacer.recordSearch(at: now())
-                return try await services.find(text, kind, offset)
-            } catch CheapChartsService.Failure.searchFailed {
-                try await sleep(pause)
-            }
+        do {
+            return try await ask(text, kind, offset: offset)
+        } catch CheapChartsService.Failure.searchFailed {
+            try await sleep(1)
+            return try await ask(text, kind, offset: offset)
         }
-        pacer.recordSearch(at: now())
+    }
+
+    private func ask(_ text: String, _ kind: CheapChartsService.ItemType,
+                     offset: Int) async throws -> CheapChartsService.Page {
+        try await waitForRoom(at: .cheapCharts)
         return try await services.find(text, kind, offset)
+    }
+
+    /// Waits until a service can take another request, and counts it as sent.
+    private func waitForRoom(at service: SearchPacer.Service, leaving reserve: Int = 0) async throws {
+        // Looks again after waiting: another request may have been faster.
+        while case let delay = pacer.delay(before: service, at: now(), leaving: reserve), delay > 0 {
+            try await sleep(delay)
+        }
+        try Task.checkCancellation()
+        pacer.record(service, at: now())
     }
 
     private func lookUp(_ candidates: [CheapChartsService.Candidate]) async throws -> [iTunesResult] {
         guard !candidates.isEmpty else { return [] }
-        try Task.checkCancellation()
+        try await waitForRoom(at: .apple)
         let titles = try await services.lookUp(candidates.map(\.storeID))
 
         // The store gives some titles no date, or one years ahead: the Star
@@ -216,6 +242,21 @@ final class SearchViewModel: ObservableObject {
             var title = title
             title.year = year
             return title
+        }
+    }
+
+    /// What the store says about a title in the library, which keeps only what
+    /// it takes to list it. Nil if that cannot be had: the title's page does
+    /// without.
+    func details(of id: String) async -> iTunesResult? {
+        if let known = details[id] { return known }
+        do {
+            // Searches go first.
+            try await waitForRoom(at: .apple, leaving: 2 * SearchPacer.reserve)
+            details[id] = try await services.lookUp([id]).first
+            return details[id]
+        } catch {
+            return nil
         }
     }
 
@@ -238,8 +279,6 @@ final class SearchViewModel: ObservableObject {
             // A page can turn out to hold nothing new. Stopping there would end
             // the row early, since only a new poster asks for another page.
             while true {
-                let delay = pacer.delayWhenAsked(at: now())
-                if delay > 0 { try await sleep(delay) }
                 let page = try await find(query, .init(row.type), offset: offset)
                 let ranked = SearchRanking.rank(page.candidates, for: query)
                 let titles = try await lookUp(ranked).filter { !shown.contains($0.id) }

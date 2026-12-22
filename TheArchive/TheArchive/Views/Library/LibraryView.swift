@@ -319,8 +319,11 @@ struct LibraryView: View {
 
     private func delete(_ list: Watchlist) {
         watchlistVM.remove(list)
-        // Its buttons have gone, and the grid now shows the library.
-        DispatchQueue.main.async { focus = .section(libraryVM.typeFilter) }
+        // Its buttons have gone, and the grid now shows the library: all of it,
+        // not the section passed last on the way down the sidebar. tvOS goes to
+        // All Titles by itself, so the two can no longer disagree.
+        libraryVM.typeFilter = .all
+        DispatchQueue.main.async { focus = .section(.all) }
     }
 }
 

@@ -10,20 +10,24 @@ final class FocusReturn: NSObject {
     private var action: (() -> Void)?
     private var turn = 0
 
-    /// Runs `action` after the next move of focus.
-    func then(_ action: @escaping () -> Void) {
+    /// Runs `action` after the next move of focus, or after `limit` seconds
+    /// without one: there may be nothing for focus to go back to.
+    func then(within limit: TimeInterval = 0.6, _ action: @escaping () -> Void) {
         self.action = action
         turn += 1
-        NotificationCenter.default.addObserver(self, selector: #selector(focusMoved),
+        NotificationCenter.default.addObserver(self, selector: #selector(focusMoved(_:)),
                                                name: UIFocusSystem.didUpdateNotification, object: nil)
-        // Focus does not always move: there may be nothing for it to go back to.
         let waiting = turn
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in
             if self?.turn == waiting { self?.finish() }
         }
     }
 
-    @objc private func focusMoved() {
+    @objc private func focusMoved(_ notification: Notification) {
+        // Closing the keyboard moves focus twice: to nothing, and a moment
+        // later to the control that opened it.
+        let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+        guard context?.nextFocusedItem != nil else { return }
         // SwiftUI hears of the move as well, and is done with it by the next
         // turn of the run loop.
         DispatchQueue.main.async { self.finish() }

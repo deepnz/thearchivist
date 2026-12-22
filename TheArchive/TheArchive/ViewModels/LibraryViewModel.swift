@@ -167,7 +167,7 @@ final class LibraryViewModel: ObservableObject {
             artworkURL: result.artworkURL,
             // Apple's own genre seeds the tags, so a title arrives filterable
             // rather than untagged. The title page can change it.
-            genres: result.genre.map { [$0] } ?? [],
+            genres: result.genre.map { Genre.tags(from: [$0]) } ?? [],
             watched: false,
             dateAdded: Date()
         )
@@ -213,6 +213,13 @@ final class LibraryViewModel: ObservableObject {
     /// Takes in the library as the store has it, keeping what was added here
     /// while it could not be loaded.
     func load(_ stored: [LibraryItem]) {
+        // Titles added before the app had its own words for the store's genres
+        // get them here, and keep them once the title is next changed.
+        let stored = stored.map { item in
+            var item = item
+            item.genres = Genre.tags(from: item.genres)
+            return item
+        }
         let known = Set(stored.map(\.iTunesID))
         items = stored + items.filter { !known.contains($0.iTunesID) }
         hasLoaded = true

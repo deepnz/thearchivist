@@ -92,7 +92,7 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(rows, [["1"]])
         await clock.advance(by: 10)
         XCTAssertEqual(rows, [["1"]])
-        XCTAssertEqual(search.searches, ["lau", "laura"])
+        XCTAssertEqual(search.searches, ["lau", "lau movies+0", "lau seasons+0", "laura"])
     }
 
     // MARK: - Answers
@@ -143,21 +143,38 @@ final class SearchViewModelTests: XCTestCase {
 
     // MARK: - Failures
 
-    /// "The office" fails about one time in three and works when asked again.
-    /// It used to say the show does not exist.
-    func test_failedSearch_isSentAgain() async {
-        var attempts = 0
+    /// The service is slow to find films and TV shows together with "the" among
+    /// the words, and often fails.
+    func test_searchWithThe_asksForFilmsAndShowsSeparately() async {
         search.answer = { [search] _, _, _ in
-            attempts += 1
-            if attempts < 3 { throw CheapChartsService.Failure.searchFailed }
-            return search.page([("1", "The Office, Season 1", .series)])
+            search.page([("film", "The Lord of the Rings", .film), ("show", "The Rings of Power, Season 1", .series)],
+                        more: [.film])
         }
-        await type("the office")
+        await type("lord of The rings")
+        await clock.advance(by: 1)
+        XCTAssertEqual(search.searches, ["lord of The rings movies+0", "lord of The rings seasons+0"])
+        XCTAssertEqual(rows, [["film"], ["show"]])
+        XCTAssertEqual(search.lookUps, [["film", "show"]], "one request for both")
+        guard case .results(let results) = vm.phase else { return XCTFail("no results") }
+        XCTAssertEqual(results.rows.map(\.hasMore), [true, false])
+    }
+
+    /// A search the service could not run used to say that nothing was found.
+    func test_failedSearch_isSentAgain() async {
+        var failures = 2
+        search.answer = { [search] _, kind, _ in
+            if kind != .movies, failures > 0 {
+                failures -= 1
+                throw CheapChartsService.Failure.searchFailed
+            }
+            return search.page([("1", "Laura", .film), ("2", "Laura, Season 1", .series)])
+        }
+        await type("laura")
         await clock.advance(by: 0.6)
-        await clock.advance(by: 0.8)
+        XCTAssertEqual(search.searches, ["laura", "laura movies+0", "laura seasons+0"])
         XCTAssertEqual(vm.phase, .searching)
-        await clock.advance(by: 1.6)
-        XCTAssertEqual(rows, [["1"]])
+        await clock.advance(by: 1)
+        XCTAssertEqual(rows, [["1"], ["2"]])
     }
 
     func test_failure_saysWhy() async {
@@ -184,6 +201,49 @@ final class SearchViewModelTests: XCTestCase {
         vm.connectionRestored()
         await settle()
         XCTAssertEqual(rows, [["1"]])
+    }
+
+    /// However fast the text changes, neither service is asked more often than
+    /// it allows.
+    func test_neitherService_isAskedTooOften() async {
+        var asked: [SearchPacer.Service: [Date]] = [:]
+        search.answer = { [search, clock] query, _, _ in
+            asked[.cheapCharts, default: []].append(clock.now)
+            return search.page([(query, query, .film)])
+        }
+        let services = search.services
+        vm = SearchViewModel(services: .init(find: services.find, lookUp: { [clock] in
+            asked[.apple, default: []].append(clock.now)
+            return try await services.lookUp($0)
+        }), now: { [clock] in clock.now }, sleep: { [clock] in try await clock.sleep($0) })
+
+        for i in 0..<240 {
+            // By turns "title 7" and "the title 8", which takes two requests.
+            await type(i.isMultiple(of: 2) ? "title \(i)" : "the title \(i)")
+            if i.isMultiple(of: 3) { vm.searchNow() }
+            await clock.advance(by: 1.3)
+        }
+        for service in SearchPacer.Service.allCases {
+            let times = asked[service] ?? []
+            XCTAssertGreaterThan(times.count, service.limit, "the test reached the limit")
+            for first in times {
+                let inMinute = times.filter { $0 >= first && $0 < first.addingTimeInterval(SearchPacer.window) }
+                XCTAssertLessThanOrEqual(inMinute.count, service.limit)
+            }
+        }
+    }
+
+    // MARK: - Details
+
+    func test_details_areLookedUpOnce() async {
+        _ = search.page([("1", "Laura", .film)])
+        let first = await vm.details(of: "1")
+        let second = await vm.details(of: "1")
+        XCTAssertEqual(first?.title, "Laura")
+        XCTAssertEqual(second, first)
+        let unknown = await vm.details(of: "2")
+        XCTAssertNil(unknown)
+        XCTAssertEqual(search.lookUps, [["1"], ["2"]])
     }
 
     // MARK: - Longer rows

@@ -14,6 +14,9 @@ struct PosterCardView: View {
 
     private var marksLibrary = false
 
+    /// Behind anything in a corner. Some posters are nearly white there.
+    private static let backing = Color.black.opacity(0.82)
+
     /// A title in the library.
     init(item: LibraryItem, isPicked: Bool? = nil) {
         title = item
@@ -118,8 +121,8 @@ struct PosterCardView: View {
             }
             .foregroundColor(marksLibrary ? .black : ArchiveTheme.accent)
             .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(marksLibrary ? ArchiveTheme.accent : Color.black.opacity(0.6))
+            .frame(height: marksLibrary ? 28 : 25)
+            .background(marksLibrary ? ArchiveTheme.accent : Self.backing)
         }
     }
 
@@ -131,6 +134,8 @@ struct PosterCardView: View {
                 .font(.system(size: 34, weight: .bold))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(isPicked ? Color.black : ArchiveTheme.textPrimary, ArchiveTheme.accent)
+                // Inside the ring, which it must not show around.
+                .background(Circle().fill(Self.backing).padding(3))
                 .shadow(color: .black.opacity(0.9), radius: 4)
         } else if !marksLibrary, let genre = item?.genres.first {
             // Truncates rather than colliding with the catalogue ID when a
@@ -141,10 +146,11 @@ struct PosterCardView: View {
                 .kerning(1)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                // No more, or "DOCUMENTARY" would not fit beside the ID.
                 .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(Color.black.opacity(0.75))
-                .overlay(Rectangle().stroke(ArchiveTheme.accent.opacity(0.35), lineWidth: 1))
+                .frame(height: 25)
+                .background(Self.backing)
+                .overlay(Rectangle().strokeBorder(ArchiveTheme.accent.opacity(0.35), lineWidth: 1))
         }
     }
 

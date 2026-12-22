@@ -76,7 +76,9 @@ private struct TextPromptField: UIViewRepresentable {
             guard let answered = current else { return }
             current = nil
             close()
-            focusReturn.then(answered.onClosed)
+            // The keyboard takes about half a second to hand focus back, close
+            // to the time that is usually allowed for it.
+            focusReturn.then(within: 2, answered.onClosed)
             if reason == .committed { answered.onDone(field.text ?? "") }
         }
     }

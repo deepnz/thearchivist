@@ -213,6 +213,23 @@ extension LibraryViewModelTests {
         XCTAssertEqual(vm.items[0].catalogID, "MV-0001")
     }
 
+    /// "Action & Adventure" used to be a third genre beside Action and Adventure.
+    func test_storeGenres_becomeTheAppsOwnTags() async {
+        let store = FakeStore()
+        let vm = LibraryViewModel(store: store)
+        vm.add(.sample(genre: "Sci-Fi & Fantasy"))
+        XCTAssertEqual(vm.items[0].genres, ["Sci-Fi", "Fantasy"])
+
+        // One from before keeps the tags someone chose. Loading saves nothing.
+        await settle()
+        let saves = store.savedItems.count
+        vm.load([makeItem(title: "Topkapi", year: 1964, type: .film,
+                          genres: ["Action & Adventure", "Adventure", "Heist"])])
+        await settle()
+        XCTAssertEqual(vm.items[0].genres, ["Action", "Adventure", "Heist"])
+        XCTAssertEqual(store.savedItems.count, saves)
+    }
+
     /// Films and TV shows are numbered apart, each above the highest in use.
     func test_add_numbersAboveTheLibrary() async {
         let vm = LibraryViewModel(store: FakeStore())

@@ -70,6 +70,8 @@ final class LibraryViewModel: ObservableObject {
     @Published var searchQuery: String = ""
     @Published var sortOrder: SortOrder = .az
     @Published var isLoading: Bool = false
+    /// Whether the store has been read, so that no titles means none.
+    @Published private(set) var hasLoaded = false
     @Published var isOffline: Bool = false
 
     /// Set when the CloudKit fetch fails. Without this an error renders as the
@@ -190,6 +192,7 @@ final class LibraryViewModel: ObservableObject {
     func load(_ stored: [LibraryItem]) {
         let known = Set(stored.map(\.iTunesID))
         items = stored + items.filter { !known.contains($0.iTunesID) }
+        hasLoaded = true
         // Titles saved while no number could be had get one now.
         for item in items where item.catalogNumber == nil { save(item.id) }
     }

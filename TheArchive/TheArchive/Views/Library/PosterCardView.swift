@@ -58,10 +58,11 @@ struct PosterCardView: View {
                             .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
                         Spacer(minLength: 8)
                         // Opposite the title rather than top right, where the
-                        // genre is.
+                        // genre is. An eye, since a check says that a title is
+                        // picked, or in the library.
                         if item?.watched == true {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 22, weight: .bold))
+                            Image(systemName: "eye.fill")
+                                .font(.system(size: 20, weight: .bold))
                                 .foregroundColor(ArchiveTheme.accent)
                                 .shadow(color: .black.opacity(0.9), radius: 3)
                         }

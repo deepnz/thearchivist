@@ -8,6 +8,9 @@ import UIKit
 /// as long as there is more. One grid of both put thirteen seasons ahead of the
 /// film for "star wars".
 struct SearchView: View {
+    /// Goes back to the watchlist that someone came from to find a title.
+    let returnToList: () -> Void
+
     @EnvironmentObject var searchVM: SearchViewModel
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
@@ -44,9 +47,16 @@ struct SearchView: View {
                             prompt: "Films and TV shows")
                 .onSubmit(of: .search) { searchVM.searchNow() }
         }
+        // Back leads to where someone came from. Otherwise it goes to the tab
+        // bar, as on every other page.
+        .onExitCommand(perform: targetList == nil ? nil : returnToList)
         .fullScreenCover(item: $openTitle, onDismiss: SearchKeyboard.show) { title in
             TitleView(title: title, origin: .search(listID: searchVM.targetListID))
         }
+    }
+
+    private var targetList: Watchlist? {
+        watchlistVM.watchlists.first { $0.id == searchVM.targetListID }
     }
 
     private func textChanged(_ text: String) {
@@ -83,11 +93,10 @@ struct SearchView: View {
     // MARK: - Messages
 
     private var start: some View {
-        let target = watchlistVM.watchlists.first { $0.id == searchVM.targetListID }
-        return VStack(spacing: 40) {
+        VStack(spacing: 40) {
             ArchiveWordmark(titleSize: 92, taglineSize: 24, alignment: .center)
                 .opacity(0.3)
-            Text(target.map { "Find a title to add to \($0.name)." }
+            Text(targetList.map { "Find a title to add to \($0.name)." }
                  ?? "Films and TV shows appear as you type.")
                 .font(ArchiveTheme.calloutFont())
                 .foregroundColor(ArchiveTheme.textMuted)
@@ -164,7 +173,7 @@ struct SearchView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 // The results stay while the next search runs, so the page says
-                // which text they are for.
+                // which text they are for, and which list if they are for one.
                 if isFirst {
                     if searchVM.isSearching {
                         ProgressView()
@@ -172,7 +181,7 @@ struct SearchView: View {
                             .scaleEffect(0.6)
                             .frame(height: 20)
                     }
-                    Text("“\(query)”")
+                    Text("“\(query)”" + (targetList.map { ", for \($0.name)" } ?? ""))
                         .foregroundColor(ArchiveTheme.textMuted)
                         .lineLimit(1)
                 }
@@ -239,26 +248,27 @@ struct SearchView: View {
 /// The letters above the results.
 ///
 /// Naming a new list on a title's page takes the keyboard away from the search
-/// field, and the field does not ask for it back: the letters were still gone
-/// after returning to the results.
+/// page, which only puts its letters back when it appears. A cover closing does
+/// not count as that, and giving the search field the keyboard again brings no
+/// letters either, so this tells the page that it has appeared. Focus and
+/// scroll position stay as they are.
 @MainActor
 private enum SearchKeyboard {
     static func show() {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let bar = scenes.lazy.compactMap(\.keyWindow?.searchBar).first, !bar.isEditing else { return }
-        bar.becomeFirstResponder()
+        guard let page = scenes.lazy.compactMap({ $0.keyWindow?.rootViewController?.searchPage }).first
+        else { return }
+        for isAppearing in [false, true] {
+            page.beginAppearanceTransition(isAppearing, animated: false)
+            page.endAppearanceTransition()
+        }
     }
 }
 
-private extension UIView {
-    /// The first search bar in this view.
-    var searchBar: UISearchBar? {
-        (self as? UISearchBar) ?? subviews.lazy.compactMap(\.searchBar).first
-    }
-
-    /// Whether this view, or one inside it, has the keyboard.
-    var isEditing: Bool {
-        isFirstResponder || subviews.contains(where: \.isEditing)
+private extension UIViewController {
+    /// The system's search page in this controller, or in one inside it.
+    var searchPage: UISearchContainerViewController? {
+        (self as? UISearchContainerViewController) ?? children.lazy.compactMap(\.searchPage).first
     }
 }
 

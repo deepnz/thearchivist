@@ -23,6 +23,9 @@ struct LibraryView: View {
     /// Switches to the Search tab, to find something for the given list, or
     /// for the library when there is none.
     let openSearch: (Watchlist?) -> Void
+    /// How many times Back in Search has led here again, to the list that
+    /// someone was finding a title for.
+    let returns: Int
     /// Loads the library again after it failed to load.
     let reload: () -> Void
 
@@ -32,10 +35,16 @@ struct LibraryView: View {
     /// bar picks up there.
     @State private var lastPoster: String? = nil
 
-    /// Whether another screen covers this one: a title, the picker, or the
-    /// keyboard. Focus can pass over the sidebar while one closes, which must
+    /// What opened the screen that covers this one, while there is one. Focus
+    /// goes back to it, and can pass over the sidebar on the way, which must
     /// not change the section.
-    @State private var isCovered = false
+    @State private var opener: LibraryFocus? = nil
+    @State private var focusReturn = FocusReturn()
+
+    /// Set when Add Titles is left for Search.
+    @State private var goesToSearch = false
+    /// The titles on the list when Search was opened for it.
+    @State private var idsBeforeSearch: [String] = []
 
     @State private var openTitle: LibraryItem? = nil
     @State private var showAddTitles = false
@@ -58,8 +67,7 @@ struct LibraryView: View {
         let list = watchlistVM.selectedList
         // Filtered and sorted once per render, then shared by the scorecard
         // and the grid.
-        let page = libraryVM.page(for: list, genre: list == nil ? libraryVM.selectedGenre
-                                                                : watchlistVM.selectedGenre)
+        let page = currentPage
         let actions = WatchlistActions(newList: askForListName,
                                        addTitles: addTitles,
                                        rename: askForNewName,
@@ -103,14 +111,21 @@ struct LibraryView: View {
         .onChange(of: page.titles.map(\.id)) { old, new in titlesChanged(from: old, to: new) }
         .onChange(of: Showing(listID: list?.id, type: libraryVM.typeFilter, genre: page.genre,
                               order: libraryVM.sortOrder)) { _, _ in lastPoster = nil }
+        .onChange(of: returns) { _, _ in returnedFromSearch() }
+        .onChange(of: isEmptyLibrary, initial: true) { _, isEmpty in
+            // A new library opens on the one thing there is to do, unless
+            // someone has moved on already.
+            guard isEmpty, focus == nil || focus == .section(.all) else { return }
+            DispatchQueue.main.async { focus = .emptyAction }
+        }
         .fullScreenCover(item: $openTitle, onDismiss: uncovered) { item in
             TitleView(title: iTunesResult(item), origin: .library)
         }
-        .fullScreenCover(isPresented: $showAddTitles, onDismiss: uncovered) {
+        .fullScreenCover(isPresented: $showAddTitles, onDismiss: addTitlesClosed) {
             if let list = watchlistVM.selectedList {
                 AddTitlesView(list: list) {
+                    goesToSearch = true
                     showAddTitles = false
-                    openSearch(list)
                 }
             }
         }
@@ -128,6 +143,18 @@ struct LibraryView: View {
         } message: {
             Text("“\(libraryVM.removalFailure?.title ?? watchlistVM.removalFailure?.name ?? "")” is back where it was. Try again in a moment.")
         }
+    }
+
+    /// What the grid shows now.
+    private var currentPage: LibraryPage {
+        let list = watchlistVM.selectedList
+        return libraryVM.page(for: list, genre: list == nil ? libraryVM.selectedGenre
+                                                            : watchlistVM.selectedGenre)
+    }
+
+    /// Whether the library has loaded, or failed to, and has no titles.
+    private var isEmptyLibrary: Bool {
+        !libraryVM.isLoading && libraryVM.items.isEmpty && (libraryVM.hasLoaded || libraryVM.loadError != nil)
     }
 
     private var hasRemovalFailure: Binding<Bool> {
@@ -161,10 +188,10 @@ struct LibraryView: View {
             lastPoster = id
         // Selection follows focus, so moving through the sidebar changes the
         // grid beside it with no separate click.
-        case .section(let type) where !isCovered:
+        case .section(let type) where opener == nil:
             watchlistVM.selectedListID = nil
             libraryVM.typeFilter = type
-        case .list(let id) where !isCovered:
+        case .list(let id) where opener == nil:
             watchlistVM.selectedListID = id
         default:
             break
@@ -177,28 +204,42 @@ struct LibraryView: View {
         lastPoster = new.isEmpty ? nil : new[min(i, new.count - 1)]
     }
 
-    /// Runs when the screen over this page has closed.
     private func uncovered() {
-        returnFocus()
-        // Selection follows focus again once focus has settled.
-        DispatchQueue.main.async { isCovered = false }
+        focusReturn.then(returnFocus)
     }
 
-    /// Puts focus back in the grid if what it was on has gone. tvOS returns to
-    /// a control that is still there by itself. When it is not, tvOS picks one,
-    /// which can be All Titles, or nothing at all.
+    private func addTitlesClosed() {
+        guard goesToSearch else { return uncovered() }
+        // Not from the button itself: with the cover still closing, the page
+        // changed and the tab bar went on showing Library.
+        goesToSearch = false
+        opener = nil
+        idsBeforeSearch = watchlistVM.selectedList?.itemIDs ?? []
+        openSearch(watchlistVM.selectedList)
+    }
+
+    /// Back on the list, focus goes to the title found for it.
+    private func returnedFromSearch() {
+        let titles = currentPage.titles
+        let found = watchlistVM.selectedList?.itemIDs.last { !idsBeforeSearch.contains($0) }
+        if let item = titles.first(where: { $0.iTunesID == found }) { lastPoster = item.id }
+        focusReturn.then { focus = entryPoint(titles) }
+    }
+
+    /// Puts focus back on what opened the screen that has closed. If that has
+    /// gone, such as a title just taken off this list, focus goes to the one
+    /// that took its place. Left to tvOS, it went to nothing.
     private func returnFocus() {
-        let list = watchlistVM.selectedList
-        let page = libraryVM.page(for: list, genre: list == nil ? libraryVM.selectedGenre
-                                                                : watchlistVM.selectedGenre)
-        switch focus {
-        case .poster(let id) where page.titles.contains(where: { $0.id == id }): break
-        case .list(let id) where id == list?.id: break
-        case .section(let type) where list == nil && type == libraryVM.typeFilter: break
-        case .emptyAction where page.titles.isEmpty: break
-        case .addTitles, .rename, .delete, .sort, .newList: break
-        default: focus = entryPoint(page.titles)
+        let titles = currentPage.titles
+        let isThere = switch opener {
+        case .poster(let id): titles.contains { $0.id == id }
+        case .emptyAction: titles.isEmpty
+        default: opener != nil
         }
+        let target = isThere ? opener : entryPoint(titles)
+        if focus != target { focus = target }
+        // Selection follows focus again once focus has settled.
+        DispatchQueue.main.async { opener = nil }
     }
 
     // MARK: - Header
@@ -255,12 +296,12 @@ struct LibraryView: View {
     // MARK: - Actions
 
     private func open(_ item: LibraryItem) {
-        isCovered = true
+        opener = .poster(item.id)
         openTitle = item
     }
 
     private func addTitles() {
-        isCovered = true
+        opener = focus ?? .addTitles
         showAddTitles = true
     }
 

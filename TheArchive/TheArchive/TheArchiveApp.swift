@@ -8,6 +8,8 @@ struct TheArchiveApp: App {
     @StateObject private var searchVM = SearchViewModel(services: .live)
     @StateObject private var watchlistVM = WatchlistViewModel(store: TheArchiveApp.store)
     @State private var selectedTab = TabTag.library
+    /// How many times Back in Search has led to the list it was opened for.
+    @State private var returnsFromSearch = 0
 
     #if DEBUG && targetEnvironment(simulator)
     private static let store = SimulatorStore()
@@ -32,10 +34,11 @@ struct TheArchiveApp: App {
             // Library leads and is where the app opens. A fresh install lands
             // on an empty library, whose button goes straight to Search.
             TabView(selection: $selectedTab) {
-                LibraryView(openSearch: openSearch(for:), reload: { Task { await loadData() } })
+                LibraryView(openSearch: openSearch(for:), returns: returnsFromSearch,
+                            reload: { Task { await loadData() } })
                     .tabItem { Label("Library", systemImage: "film") }
                     .tag(TabTag.library)
-                SearchView()
+                SearchView(returnToList: returnFromSearch)
                     .tabItem { Label("Search Apple TV", systemImage: "magnifyingglass") }
                     .tag(TabTag.search)
             }
@@ -99,6 +102,12 @@ struct TheArchiveApp: App {
     private func openSearch(for list: Watchlist?) {
         searchVM.targetListID = list?.id
         selectedTab = TabTag.search
+    }
+
+    /// Goes back to the watchlist that Search was opened for.
+    private func returnFromSearch() {
+        returnsFromSearch += 1
+        selectedTab = TabTag.library
     }
 
     /// Carries on with what the lost connection interrupted.

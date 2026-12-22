@@ -27,9 +27,11 @@ struct LibrarySectionView: View {
             // pills below apply on focus: beside them, a button could only be
             // reached by passing over every genre and applying the last.
             // Moving up into a list's buttons lands on Add Titles. Left to
-            // geometry it landed on Delete.
+            // geometry it landed on Delete. The library's own sections have no
+            // such button and get no default: with one, moving right from All
+            // Titles, which is level with this row, went to Sort.
             titleRow
-                .defaultFocus(focus, list == nil ? .sort : .addTitles, priority: .userInitiated)
+                .defaultFocus(focus, .addTitles, priority: .userInitiated)
                 .focusSection()
 
             // Genre pills, their own focus section so moving down from the
@@ -135,8 +137,10 @@ struct LibrarySectionView: View {
                     .focused(focus, equals: .delete)
                     .accessibilityLabel("Delete \(list.name)")
                 }
-                sortMenu
-                    .focused(focus, equals: .sort)
+                if !page.titles.isEmpty {
+                    sortMenu
+                        .focused(focus, equals: .sort)
+                }
             }
             .fixedSize()
         }

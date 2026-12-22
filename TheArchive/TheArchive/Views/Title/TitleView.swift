@@ -301,7 +301,7 @@ struct TitleView: View {
 
                 Button { report(actions.toggleWatched(), at: .watched) } label: {
                     ArchiveButtonLabel(title: item?.watched == true ? "Watched" : "Mark Watched",
-                                       systemImage: item?.watched == true ? "checkmark.circle.fill" : "circle",
+                                       systemImage: item?.watched == true ? "eye.fill" : "eye",
                                        expands: true)
                 }
                 .buttonStyle(.archiveLabel())

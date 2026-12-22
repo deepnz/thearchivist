@@ -56,7 +56,7 @@ CI runs them on an Apple TV simulator for every pull request
 
 ## Architecture
 
-MVVM, about 5,400 lines of Swift across 38 files. SwiftUI throughout, with no
+MVVM, about 5,500 lines of Swift across 38 files. SwiftUI throughout, with no
 third-party dependencies.
 
 ```

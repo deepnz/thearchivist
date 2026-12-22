@@ -4,7 +4,7 @@ import Foundation
 /// tvos-preview.yml. "-live" on the command line uses the real services.
 extension TitleSearch {
     static var preview: TitleSearch {
-        if ProcessInfo.processInfo.arguments.contains("-live") { return .live }
+        if ProcessInfo.processInfo.arguments.contains("-live") { return .timedLive }
         return TitleSearch(
             find: { query, kind, offset in
                 try await Task.sleep(for: .milliseconds(700))
@@ -45,6 +45,31 @@ extension TitleSearch {
                     if isFilm || isStored { result.minutes = 126 } else { result.episodes = 13 }
                     return result
                 }
+            })
+    }
+
+    /// The real services, with a line in the system's log for each request.
+    private static var timedLive: TitleSearch {
+        func timed<T>(_ what: String, _ work: () async throws -> T) async throws -> T {
+            let start = Date()
+            NSLog("REQ start %@", what)
+            do {
+                let answer = try await work()
+                NSLog("REQ done  %@ after %.2f s", what, -start.timeIntervalSinceNow)
+                return answer
+            } catch {
+                NSLog("REQ ERROR %@ after %.2f s: %@", what, -start.timeIntervalSinceNow, String(describing: error))
+                throw error
+            }
+        }
+        return TitleSearch(
+            find: { query, kind, offset in
+                try await timed("find \(query) \(kind.rawValue)+\(offset)") {
+                    try await TitleSearch.live.find(query, kind, offset)
+                }
+            },
+            lookUp: { ids in
+                try await timed("look up \(ids.count)") { try await TitleSearch.live.lookUp(ids) }
             })
     }
 

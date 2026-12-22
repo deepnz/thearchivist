@@ -565,7 +565,6 @@ final class WalkTests: XCTestCase {
         waitForResult("Star Wars")
         snap("141-live-star-wars")
         press(.down)
-        press(.right)
         snap("142-live-results")
         press(.select)
         settle(3)

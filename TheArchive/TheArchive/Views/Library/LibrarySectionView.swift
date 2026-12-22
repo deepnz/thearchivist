@@ -121,8 +121,9 @@ struct LibrarySectionView: View {
 
             Spacer(minLength: 40)
 
-            // Fixed, so a long list name truncates before the buttons do.
-            HStack(spacing: 14) {
+            // Fixed, so a long list name truncates before the buttons do, and
+            // spaced so that a focused one grows without touching the next.
+            HStack(spacing: 20) {
                 if let list {
                     listAction("Add Titles", icon: "plus", action: actions.addTitles)
                         .focused(focus, equals: .addTitles)
@@ -144,7 +145,9 @@ struct LibrarySectionView: View {
             }
             .fixedSize()
         }
-        .padding(.horizontal, 40)
+        .padding(.leading, 40)
+        // Ends where the last column of posters does.
+        .padding(.trailing, 64)
         // Level with the sidebar's first row.
         .padding(.top, 16)
         .padding(.bottom, 6)

@@ -97,9 +97,32 @@ final class LibraryViewModel: ObservableObject {
         queue.onFailuresChanged = { [weak self] in self?.unsavedIDs = $0 }
     }
 
+    /// Everything that decides a page.
+    private struct PageRequest: Equatable {
+        let items: [LibraryItem]
+        let list: Watchlist?
+        let type: TypeFilter
+        let genre: String?
+        let query: String
+        let order: SortOrder
+    }
+
+    /// The last page made. The Library page is drawn again at every move of
+    /// focus, and sorting a few hundred titles by name takes most of a frame.
+    private var lastPage: (request: PageRequest, page: LibraryPage)?
+
     /// The page for a watchlist, or for the library section in `typeFilter`
     /// when no list is given. A list shows its films and TV shows together.
     func page(for list: Watchlist?, genre: String?) -> LibraryPage {
+        let request = PageRequest(items: items, list: list, type: typeFilter, genre: genre,
+                                  query: searchQuery, order: sortOrder)
+        if let lastPage, lastPage.request == request { return lastPage.page }
+        let page = makePage(for: list, genre: genre)
+        lastPage = (request, page)
+        return page
+    }
+
+    private func makePage(for list: Watchlist?, genre: String?) -> LibraryPage {
         let section = list.map { Self.scope(items, to: $0) }
             ?? Self.filter(items, type: typeFilter, genre: nil, query: "")
         let genres = Self.genrePills(from: section)

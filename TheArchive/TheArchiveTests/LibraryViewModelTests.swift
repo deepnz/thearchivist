@@ -159,6 +159,27 @@ final class LibraryViewModelTests: XCTestCase {
         XCTAssertEqual(vm.page(for: nil, genre: "Mystery").titles.map(\.title), ["Twin Peaks"])
         XCTAssertNil(vm.page(for: nil, genre: "Mystery").genre)
     }
+
+    /// A page is kept until something about it changes.
+    @MainActor
+    func test_page_followsEveryChange() {
+        let vm = LibraryViewModel(store: FakeStore())
+        let laura = makeItem(title: "Laura", year: 1944, type: MediaType.film)
+        let gilda = makeItem(title: "Gilda", year: 1946, type: MediaType.film)
+        vm.items = [laura, gilda]
+        XCTAssertEqual(vm.page(for: nil, genre: nil).titles.map(\.title), ["Gilda", "Laura"])
+
+        vm.sortOrder = .za
+        XCTAssertEqual(vm.page(for: nil, genre: nil).titles.map(\.title), ["Laura", "Gilda"])
+
+        vm.items[0].watched = true
+        XCTAssertEqual(vm.page(for: nil, genre: nil).titles.map(\.watched), [true, false])
+
+        var list = Watchlist(id: "w1", name: "Noir", itemIDs: [])
+        XCTAssertEqual(vm.page(for: list, genre: nil).titles, [])
+        list.itemIDs = [gilda.iTunesID]
+        XCTAssertEqual(vm.page(for: list, genre: nil).titles.map(\.title), ["Gilda"])
+    }
 }
 
 // MARK: - Adding, changing and removing

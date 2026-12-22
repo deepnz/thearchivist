@@ -118,7 +118,9 @@ struct AddTitlesView: View {
             .buttonStyle(.archiveLabel(isFilled: true))
             .focused($focus, equals: .done)
         }
-        .padding(.horizontal, 10)
+        .padding(.leading, 10)
+        // Ends where the last column of posters does.
+        .padding(.trailing, 21)
         .padding(.bottom, 10)
     }
 }

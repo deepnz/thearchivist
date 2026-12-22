@@ -60,6 +60,10 @@ struct SearchView: View {
     }
 
     private func textChanged(_ text: String) {
+        // Moving down from the letters reports the text again, unchanged. After
+        // a failed search that started a new one, which took Try Again away
+        // just as focus was going to it.
+        guard text != field.value else { return }
         field.value = text
         searchVM.textChanged(to: text)
     }
@@ -96,10 +100,15 @@ struct SearchView: View {
         VStack(spacing: 40) {
             ArchiveWordmark(titleSize: 92, taglineSize: 24, alignment: .center)
                 .opacity(0.3)
-            Text(targetList.map { "Find a title to add to \($0.name)." }
-                 ?? "Films and TV shows appear as you type.")
-                .font(ArchiveTheme.calloutFont())
-                .foregroundColor(ArchiveTheme.textMuted)
+            VStack(spacing: 12) {
+                Text(targetList.map { "Find a title to add to \($0.name)." }
+                     ?? "Films and TV shows appear as you type.")
+                // Typing is the slow part of a search on a TV, and nothing on
+                // the screen says that it can be skipped.
+                Text("Or hold the microphone button on the remote and say a title.")
+            }
+            .font(ArchiveTheme.calloutFont())
+            .foregroundColor(ArchiveTheme.textMuted)
         }
     }
 

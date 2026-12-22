@@ -42,6 +42,9 @@ struct TheArchiveApp: App {
                     .tabItem { Label("Search Apple TV", systemImage: "magnifyingglass") }
                     .tag(TabTag.search)
             }
+            // Search opens with focus on its tab, where Back leaves the app.
+            // Someone who came from a watchlist expects to go back there.
+            .onExitCommand(perform: searchVM.targetListID == nil ? nil : returnFromSearch)
             .onAppear {
                 #if DEBUG && targetEnvironment(simulator)
                 if let tab = UIPreviewFlags.requestedTab {

@@ -53,6 +53,9 @@ struct TitleView: View {
         TitleActions(title: title, library: libraryVM, watchlists: watchlistVM)
     }
 
+    /// As large as leaves room for three rows of facts under a film's poster.
+    private let posterWidth: CGFloat = 420
+
     var body: some View {
         let actions = actions
         let item = actions.item
@@ -62,7 +65,7 @@ struct TitleView: View {
 
             HStack(alignment: .top, spacing: 56) {
                 particulars(item)
-                    .frame(width: 350, alignment: .leading)
+                    .frame(width: posterWidth, alignment: .leading)
 
                 story(item)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -126,6 +129,7 @@ struct TitleView: View {
         if let outcome, outcome.focus == focus { return outcome.text }
         switch focus {
         case .library: return actions.libraryHint
+        case .watched: return actions.watchedHint
         case .newList: return actions.newListHint
         case .list(let id):
             return watchlistVM.watchlists.first { $0.id == id }.map(actions.hint(for:)) ?? ""
@@ -217,7 +221,7 @@ struct TitleView: View {
         VStack(alignment: .leading, spacing: 26) {
             // TV artwork is square. Here there is room to show it that way.
             PosterImage(artworkURL: title.artworkURL, title: title.title,
-                        size: CGSize(width: 350, height: title.type == .film ? 525 : 350))
+                        size: CGSize(width: posterWidth, height: title.type == .film ? posterWidth * 1.5 : posterWidth))
                 .overlay(Rectangle().stroke(ArchiveTheme.border, lineWidth: 1))
                 .accessibilityHidden(true)
 
@@ -287,7 +291,7 @@ struct TitleView: View {
                     .font(ArchiveTheme.bodyFont(size: ArchiveTheme.calloutSize))
                     .foregroundColor(ArchiveTheme.textPrimary.opacity(0.85))
                     .lineSpacing(6)
-                    .lineLimit(7)
+                    .lineLimit(8)
                     .padding(.top, 24)
             }
 
@@ -307,6 +311,7 @@ struct TitleView: View {
                 .buttonStyle(.archiveLabel())
                 .focused($focus, equals: .watched)
                 .accessibilityAddTraits(.isToggle)
+                .accessibilityHint(actions.watchedHint)
             }
             .padding(.top, 30)
 

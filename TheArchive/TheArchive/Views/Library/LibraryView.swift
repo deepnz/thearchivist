@@ -263,34 +263,29 @@ struct LibraryView: View {
     /// Scorecard: how many films and TV shows the grid is showing, as one small
     /// line. The numerals keep Playfair Display, the display face used for
     /// titles throughout, so the counts read as part of the same set rather
-    /// than as UI chrome. Spaced to stay inside the sidebar with a few hundred
-    /// titles.
+    /// than as UI chrome. One text rather than a row of them, so that counts
+    /// too long for the sidebar shrink as a whole to fit it.
     private func scorecard(for titles: [LibraryItem]) -> some View {
         let films = titles.filter { $0.type == .film }.count
         let shows = titles.count - films
         let filmLabel = films == 1 ? "film" : "films"
         let showLabel = shows == 1 ? "TV show" : "TV shows"
-        return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            score(films, filmLabel.uppercased())
-            Text("·")
-                .font(ArchiveTheme.captionFont())
-                .foregroundColor(ArchiveTheme.textMuted)
-            score(shows, showLabel.uppercased())
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(films) \(filmLabel), \(shows) \(showLabel)")
+        return Text("\(score(films, filmLabel)) · \(score(shows, showLabel))")
+            .font(ArchiveTheme.captionFont())
+            .foregroundColor(ArchiveTheme.textMuted)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(width: sidebarWidth - 48, alignment: .leading)
+            .accessibilityLabel("\(films) \(filmLabel), \(shows) \(showLabel)")
     }
 
-    private func score(_ value: Int, _ label: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(String(value))
-                .font(ArchiveTheme.titleFont(size: 36))
-                .foregroundColor(ArchiveTheme.accent)
-            Text(label)
-                .font(ArchiveTheme.captionFont())
-                .foregroundColor(ArchiveTheme.textMuted)
-                .kerning(2)
-        }
+    private func score(_ value: Int, _ label: String) -> Text {
+        let number = Text(String(value))
+            .font(ArchiveTheme.titleFont(size: 36))
+            .foregroundColor(ArchiveTheme.accent)
+        // A space at the label's own size is wider than the gap wanted here.
+        let gap = Text(" ").font(ArchiveTheme.monoFont(size: 12))
+        return Text("\(number)\(gap)\(Text(label.uppercased()).kerning(2))")
     }
 
     // MARK: - Actions

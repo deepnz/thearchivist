@@ -94,6 +94,11 @@ struct TitleActions {
                     : "Removes it from your library."
     }
 
+    /// What the watched button does besides what its name says.
+    var watchedHint: String {
+        item == nil ? "Marks it watched, and adds it to your library." : ""
+    }
+
     /// What choosing a list does.
     func hint(for list: Watchlist) -> String {
         if isOn(list) { return "Takes it off \(list.name)." }

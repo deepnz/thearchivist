@@ -34,7 +34,7 @@ jobs:
           - tests: test04_searchMessages test05_searchForAList test09_takeOffTheOpenList
           - tests: test06_addTitles test07_newList test14_live
           - tests: test08_titleFromLibrary test12_libraryPage
-          - tests: test10_longLibrary test11_renameAndDelete
+          - tests: test10_longLibrary test11_renameAndDelete test15_liveLibrary
     steps:
       - uses: actions/checkout@v4
       - name: Pick an Apple TV simulator

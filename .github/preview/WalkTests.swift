@@ -122,7 +122,10 @@ final class WalkTests: XCTestCase {
         printStore("one title of the two, and an empty Gotham Nights")
         press(.left)
         expect("Open in Apple TV", "left of the panel is Open in Apple TV")
-        press(.right, times: 2)
+        press(.right)
+        expect("Mark Watched", "right of it is Mark Watched")
+        snap("281-mark-watched")
+        press(.right)
         expect("Add to Library", "right returns to the panel")
         press(.menu)
         settle(1)
@@ -193,8 +196,20 @@ final class WalkTests: XCTestCase {
         expect("Search Apple TV", "left of Done is Search Apple TV")
         press(.select)
         settle(2)
-        expect("Keyboard", "Search opens on its letters")
+        expect("Search Apple TV", "Search opens on its tab")
         snap("53-search-for-a-list")
+        press(.menu)
+        settle(2)
+        expect("Add Titles", "back from the tab returns to the empty list")
+        snap("531-back-from-the-tab")
+        searchFromAddTitles()
+        press(.down)
+        expect("Keyboard", "down from the tab is the letters")
+        press(.menu)
+        settle(2)
+        expect("Add Titles", "back from the letters returns there too")
+        searchFromAddTitles()
+        press(.down)
         type("batman")
         settle(3)
         snap("54-results-for-a-list")
@@ -222,6 +237,16 @@ final class WalkTests: XCTestCase {
         press(.down, times: 2)
         press(.menu)
         expect("Search Apple TV", "without a list to go to, back is the tab bar")
+    }
+
+    /// From a list's Add Titles button to its Search button, and on to Search.
+    private func searchFromAddTitles() {
+        press(.select)
+        settle(1)
+        press(.up, until: "Done")
+        press(.left)
+        press(.select)
+        settle(2)
     }
 
     /// Picks titles for a list, and takes one back.
@@ -311,10 +336,9 @@ final class WalkTests: XCTestCase {
         press(.select)
         snap("83-genre")
         press(.down, times: 4)
-        press(.right, times: 6)
-        trace("the far corner of the genres")
+        press(.right, until: "Add genre")
+        expect("Add genre", "the last of the genres is Add Genre")
         snap("84-last-genres")
-        press(.left, until: "Add genre")
         press(.select)
         settle(1)
         snap("85-name-a-genre")
@@ -322,8 +346,8 @@ final class WalkTests: XCTestCase {
         settle(1.5)
         expect("Add genre", "naming a genre returns to Add Genre")
         snap("86-new-genre")
-        press(.up, until: "Open in Apple TV")
-        press(.right, times: 2)
+        press(.up, times: 6)
+        press(.right, until: "Film Noir")
         expect("Film Noir", "right of the buttons is the first list")
         press(.select)
         snap("87-on-a-list")
@@ -387,9 +411,9 @@ final class WalkTests: XCTestCase {
         snap("93-emptied")
     }
 
-    /// A few hundred titles: scrolling, and the way back up.
+    /// A great many titles: scrolling, and the way back up.
     func test10_longLibrary() throws {
-        try launch(Self.library(of: 240))
+        try launch(Self.library(of: 1500))
         press(.right)
         expect("A Title 001", "right from All Titles is the first poster")
         press(.down, times: 14)
@@ -505,8 +529,10 @@ final class WalkTests: XCTestCase {
         snap("131-empty")
         press(.select)
         settle(2)
-        expect("Keyboard", "Search opens on its letters")
+        expect("Search Apple TV", "Search opens on its tab")
         snap("132-search")
+        press(.down)
+        expect("Keyboard", "down from the tab is the letters")
         type("batman")
         settle(3)
         press(.down)
@@ -545,7 +571,9 @@ final class WalkTests: XCTestCase {
         snap("144-live-listed")
         press(.menu)
         settle(1)
+        snap("1441-live-back")
         press(.down)
+        snap("1442-live-shows")
         press(.select)
         settle(3)
         snap("145-live-show")
@@ -556,6 +584,72 @@ final class WalkTests: XCTestCase {
         type("the office")
         settle(12)
         snap("146-live-the-office")
+    }
+
+    /// A library filled through Search, on the real services: how every page
+    /// looks once its titles have artwork.
+    func test15_liveLibrary() throws {
+        try launch(nil, "-live")
+        press(.select)
+        settle(2)
+        press(.down)
+        for (i, query) in ["casablanca", "jurassic park", "the office", "planet earth"].enumerated() {
+            type(query)
+            settle(10)
+            press(.down)
+            for n in 0..<4 {
+                press(.select)
+                settle(2)
+                if i == 0, n == 0 {
+                    snap("151-live-first")
+                    // Straight onto a new list, which adds it to the library.
+                    press(.down)
+                    expect("New List", "without lists, down is New List")
+                    press(.select)
+                    settle(1)
+                    type("Movie Night\n")
+                    settle(1.5)
+                    snap("152-live-new-list")
+                } else if n % 2 == 0 {
+                    press(.down)
+                    press(.select)
+                } else {
+                    press(.select)
+                }
+                if i == 1, n == 2 { snap("153-live-listed") }
+                press(.menu)
+                settle(1)
+                if n < 3 { press(.right) }
+            }
+            snap("154-live-\(query.replacingOccurrences(of: " ", with: "-"))")
+            press(.up, until: "Keyboard")
+            erase(query.count)
+        }
+        printStore("up to 16 titles, about half of them on Movie Night")
+        press(.up)
+        press(.left)
+        settle(2)
+        press(.down)
+        settle(3)
+        snap("155-live-library")
+        press(.right)
+        press(.select)
+        settle(2)
+        snap("156-live-from-library")
+        press(.right, until: "Movie Night")
+        snap("157-live-panel")
+        press(.menu)
+        settle(1.5)
+        press(.left, until: "All Titles")
+        press(.down, until: "Movie Night")
+        settle(3)
+        snap("158-live-list")
+        press(.right)
+        press(.up, until: "Add Titles")
+        press(.select)
+        settle(3)
+        press(.right)
+        snap("159-live-add-titles")
     }
 
     /// Presses the button of an alert, whichever way its buttons lie.

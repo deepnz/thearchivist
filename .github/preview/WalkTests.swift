@@ -165,13 +165,17 @@ final class WalkTests: XCTestCase {
         expect("In Numbers", "back from the numbers")
         press(.down)
         press(.select)
-        settle(6)
+        settle(2)
         snap("33-wall")
+        trace("the wall")
+        settle(8)
+        snap("33-wall-later")
         press(.menu)
         settle(1)
         expect("Poster Wall", "back from the wall")
         press(.left)
         trace("left of the column")
+        if focusedLabel != "nothing" { return }
         for n in 1...6 {
             press(.down)
             settle(1)

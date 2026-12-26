@@ -74,7 +74,7 @@ struct DiscoverView: View {
                 TitleView(title: title, origin: isInLibrary ? .library : .search(listID: nil))
             case .set(let kind, let name): SetView(kind: kind, name: name)
             case .stats: StatsView(stats: CollectionStats(libraryVM.items, facts: factsVM.facts))
-            case .wall: PosterWallView(titles: libraryVM.items.filter { !$0.holding.isWanted }.shuffled())
+            case .wall: PosterWallView(titles: libraryVM.items.filter { !$0.holding.isWanted })
             case .phone: PhoneView()
             }
         }

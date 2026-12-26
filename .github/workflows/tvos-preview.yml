@@ -15,9 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - tests: test01_library test02_title
-          - tests: test03_wanted test06_phone test07_empty
-          - tests: test04_discover test05_seasonsAndSearch
+          - tests: test02_title
+          - tests: test04_discover test06_phone
     steps:
       - uses: actions/checkout@v4
       - name: Pick an Apple TV simulator

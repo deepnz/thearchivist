@@ -429,13 +429,13 @@ struct TitleView: View {
                     .focused($focus, equals: .link(link.kind.id))
                 }
             }
-            // Room for the one in focus to grow.
-            .padding(.horizontal, 10)
+            // Room for the one in focus to grow. The row is cut off at its ends,
+            // or a long cast would run on behind the panel.
+            .padding(10)
         }
         .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .padding(.horizontal, -10)
-        .frame(height: 42)
+        .frame(height: 62)
+        .padding(-10)
         .focusSection()
     }
 

@@ -99,6 +99,9 @@ struct CopyView: View {
                 Button { dismiss() } label: { ArchiveButtonLabel(title: "Done", isFilled: true) }
                     .buttonStyle(.archiveLabel(isFilled: true))
                     .focused($focus, equals: .done)
+                    // As wide as the page, or down from the notes leads nowhere.
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .focusSection()
             }
         }
         .textPrompt($prompt)

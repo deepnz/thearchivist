@@ -64,16 +64,20 @@ enum WikidataService {
     static func peopleQuery(imdbIDs: [String]) -> String {
         let ids = imdbIDs.map { "\"\(clean($0))\"" }.joined(separator: " ")
         // Names that are the same in every language are filed under "mul".
+        //
+        // The steps are taken as written. Left to choose its own order, Wikidata
+        // starts from every person with a name and runs out of time.
         return """
         SELECT DISTINCT ?imdb ?kind ?x ?name ?fame WHERE {
+          hint:Query hint:optimizer "None".
           VALUES ?imdb { \(ids) }
           ?film wdt:P345 ?imdb.
-          { ?film wdt:P57 ?x. BIND("director" AS ?kind) }
-          UNION { ?film wdt:P161 ?x. BIND("cast" AS ?kind) }
-          UNION { ?film wdt:P179 ?x. ?x wdt:P31/wdt:P279* wd:Q24856. BIND("series" AS ?kind) }
-          UNION { ?film wdt:P166 ?x. ?x rdfs:label ?award. FILTER(LANG(?award) = "en" && STRSTARTS(?award, "Academy Award")) BIND("oscar" AS ?kind) }
-          ?x wikibase:sitelinks ?fame; rdfs:label ?name.
+          VALUES (?p ?kind) { (wdt:P57 "director") (wdt:P161 "cast") (wdt:P179 "series") (wdt:P166 "oscar") }
+          ?film ?p ?x.
+          ?x rdfs:label ?name; wikibase:sitelinks ?fame.
           FILTER(LANG(?name) IN ("en", "mul"))
+          FILTER(?kind != "oscar" || STRSTARTS(?name, "Academy Award"))
+          FILTER(?kind != "series" || EXISTS { ?x wdt:P31/wdt:P279* wd:Q24856 })
         }
         """
     }
@@ -94,9 +98,11 @@ enum WikidataService {
         return """
         SELECT ?film (SAMPLE(?label) AS ?name) (MIN(YEAR(?date)) AS ?year) (SAMPLE(?imdb) AS ?imdbID) \
         (GROUP_CONCAT(DISTINCT ?store; separator=",") AS ?stores) (MAX(?links) AS ?fame) WHERE {
+          hint:Query hint:optimizer "None".
           \(isMember)
-          ?film wdt:P31/wdt:P279* wd:Q11424; wikibase:sitelinks ?links; rdfs:label ?label.
+          ?film wikibase:sitelinks ?links; rdfs:label ?label.
           FILTER(LANG(?label) IN ("en", "mul"))
+          FILTER EXISTS { ?film wdt:P31/wdt:P279* wd:Q11424 }
           OPTIONAL { ?film wdt:P577 ?date }
           OPTIONAL { ?film wdt:P345 ?imdb }
           OPTIONAL { ?film wdt:P6398 ?store }

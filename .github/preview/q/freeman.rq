@@ -1,0 +1,11 @@
+        SELECT ?film (SAMPLE(?label) AS ?name) (MIN(YEAR(?date)) AS ?year) (SAMPLE(?imdb) AS ?imdbID)         (GROUP_CONCAT(DISTINCT ?store; separator=",") AS ?stores) (MAX(?links) AS ?fame) WHERE {
+          hint:Query hint:optimizer "None".
+          { ?film wdt:P57 wd:Q48337 } UNION { ?film wdt:P161 wd:Q48337 } ?film wdt:P6398 [].
+          ?film wikibase:sitelinks ?links; rdfs:label ?label.
+          FILTER(LANG(?label) IN ("en", "mul"))
+          FILTER EXISTS { ?film wdt:P31/wdt:P279* wd:Q11424 }
+          OPTIONAL { ?film wdt:P577 ?date }
+          OPTIONAL { ?film wdt:P345 ?imdb }
+          OPTIONAL { ?film wdt:P6398 ?store }
+        } GROUP BY ?film ORDER BY DESC(?fame) LIMIT 120
+        

@@ -11,8 +11,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           one() { curl -sS -m 40 -w 'HTTP %{http_code} %{time_total}s' https://query.wikidata.org/sparql -H 'Content-Type: application/sparql-query' -H 'Accept: application/sparql-results+json' -A 'TheArchivist/1.0 (tvOS app)' --data-binary @.github/preview/q/$1.rq -o $1.json > $1.txt 2>&1 || true; }
-          for q in a b c d e f; do one $q; echo "== $q $(cat $q.txt)"; python3 -c "
-          import json,sys
-          try:
-            r=json.load(open('$q.json'))['results']['bindings']; print(len(r),[' / '.join(v['value'][-34:] for v in x.values()) for x in r if x.get('kind',{}).get('value')!='cast'][:14])
-          except Exception as e: print('bad',e,open('$q.json').read()[:200])"; done
+          for q in best nolan freeman toy bond; do one $q & done; wait
+          for q in best nolan freeman toy bond; do echo "== $q $(cat $q.txt)"; python3 .github/preview/q.py $q.json; done

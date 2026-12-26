@@ -10,5 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          for q in people members; do for ua in 'TheArchivist/1.0 (tvOS app)' 'TheArchivist/1.0 (https://github.com/deepnz/thearchivist)'; do
-          echo "== $q $ua"; curl -sS -m 60 -w '\nHTTP %{http_code} %{time_total}s\n' https://query.wikidata.org/sparql -H 'Content-Type: application/sparql-query' -H 'Accept: application/sparql-results+json' -A "$ua" --data-binary @.github/preview/$q.rq > o; head -c 900 o | tr -d '\n'; echo; tail -c 300 o; sleep 2; done; done
+          one() { curl -sS -m 40 -w 'HTTP %{http_code} %{time_total}s' https://query.wikidata.org/sparql -H 'Content-Type: application/sparql-query' -H 'Accept: application/sparql-results+json' -A 'TheArchivist/1.0 (tvOS app)' --data-binary @.github/preview/q/$1.rq -o $1.json > $1.txt 2>&1 || true; }
+          for q in a b c d e f; do one $q; echo "== $q $(cat $q.txt)"; python3 -c "
+          import json,sys
+          try:
+            r=json.load(open('$q.json'))['results']['bindings']; print(len(r),[' / '.join(v['value'][-34:] for v in x.values()) for x in r if x.get('kind',{}).get('value')!='cast'][:14])
+          except Exception as e: print('bad',e,open('$q.json').read()[:200])"; done

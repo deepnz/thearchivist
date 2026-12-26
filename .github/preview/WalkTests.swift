@@ -175,6 +175,8 @@ final class WalkTests: XCTestCase {
         expect("Poster Wall", "back from the wall")
         press(.left)
         trace("left of the column")
+        press(.right)
+        trace("back to the column")
         if focusedLabel != "nothing" { return }
         for n in 1...6 {
             press(.down)

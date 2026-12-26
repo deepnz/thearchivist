@@ -120,6 +120,7 @@ struct DiscoverView: View {
                 buttons(items)
             }
             .frame(maxWidth: .infinity, minHeight: 390, alignment: .leading)
+            .focusSection()
             collection(items)
                 // As tall as the poster, or right from the row of buttons at the
                 // bottom leads nowhere.

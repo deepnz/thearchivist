@@ -22,8 +22,8 @@ struct PosterWallView: View {
     var body: some View {
         ZStack {
             ArchiveTheme.background.ignoresSafeArea()
-            // Placed by the clock rather than by one endless animation, which
-            // also took hold of the posters' first layout and left the wall empty.
+            // Placed by the clock. With one endless animation of the offset the
+            // wall stayed empty.
             TimelineView(.animation(paused: reduceMotion)) { context in
                 let distance = reduceMotion ? 0 : context.date.timeIntervalSince(opened) * Self.speed
                 VStack(alignment: .leading, spacing: PosterRow.spacing) {

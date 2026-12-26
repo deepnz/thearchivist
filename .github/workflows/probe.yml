@@ -1,0 +1,14 @@
+name: probe
+on:
+  push:
+    branches: [claude/project-thread-0l8kp1]
+permissions: {contents: read}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for q in people members; do for ua in 'TheArchivist/1.0 (tvOS app)' 'TheArchivist/1.0 (https://github.com/deepnz/thearchivist)'; do
+          echo "== $q $ua"; curl -sS -m 60 -w '\nHTTP %{http_code} %{time_total}s\n' https://query.wikidata.org/sparql -H 'Content-Type: application/sparql-query' -H 'Accept: application/sparql-results+json' -A "$ua" --data-binary @.github/preview/$q.rq > o; head -c 900 o | tr -d '\n'; echo; tail -c 300 o; sleep 2; done; done

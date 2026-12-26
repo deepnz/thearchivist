@@ -42,6 +42,8 @@ nonisolated struct TitleFacts: Codable, Equatable {
     /// The show, as Apple numbers it.
     var showID: String? = nil
     var bundle: FilmBundle? = nil
+    /// Whether the store no longer has it.
+    var isGone = false
 
     // From CheapCharts.
     var has4K = false

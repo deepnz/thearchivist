@@ -18,8 +18,16 @@ server of mine in the middle.
 - Sequential catalogue numbers, archive-style
 - Genre tagging, including custom genres
 - Watchlists, with a title free to belong to several at once
+- Owned or wanted: a Wanted shelf with today's prices, a price of your own to wait for, and
+  a mark in gold when a title gets there or has never been cheaper
+- Every price a title has had, and whether it comes in 4K, Dolby Vision or Atmos
+- Your copy of each title: stars, discs, what you paid, when you last watched it, and notes
+- Discover: something unwatched for tonight, films you own that have gained 4K, series and
+  seasons to complete with what the rest cost, the people on your shelves, the store's
+  lowest prices, and your collection in numbers
+- Import a list from your phone or computer, and save the library as a spreadsheet
 - Watched markers visible at a glance in the grid
-- Filter by type and genre, sort five ways
+- Filter by type, genre, format, length, decade and watched, and sort ten ways
 - Deep link into the Apple TV app for playback
 
 ## Requirements
@@ -76,13 +84,33 @@ sides (`StoredRecord`). Every edit shows at once and is saved behind it, one sav
 time for each record (`SaveQueue`); one that fails is sent again when the connection
 returns, as long as the app is still open.
 
+**The owner's own notes on a title** (`Holding`: owned or wanted, target price, stars, discs,
+price paid, last watched, notes) are JSON in a single field, `holding`, of the `LibraryItem`
+record. The app uses CloudKit's Production environment, which refuses fields it does not
+know, so **add `holding` (String) to `LibraryItem` in the CloudKit dashboard and deploy the
+schema** before running a build that has this. Titles that use none of it save without.
+
 **Network.** Title search goes to CheapCharts, which returns iTunes store IDs; the
 iTunes Search API stopped returning catalogue video in September 2026 (see
 `CheapChartsService`). Everything after that is Apple's: iTunes Lookup for the stored
 metadata and a title's description, Apple's image CDN for poster artwork, and
-`tv.apple.com` deep links for playback. Search terms are the only thing sent outside
-Apple. Search runs as you type, so `SearchPacer` keeps it inside what both services
-allow in a minute.
+`tv.apple.com` deep links for playback. Search runs as you type, so `RequestPacer` keeps
+it inside what the services allow in a minute.
+
+**What is known about a title.** `FactsViewModel` goes through the library in the
+background, a few titles at a time, and stands back while someone searches. Apple supplies
+today's prices, running times, bundles and the seasons of a show; CheapCharts past prices,
+4K and scores (`PriceService`); Wikidata the cast, directors, Oscars and film series
+(`WikidataService`). All of it is kept on the device, for one storefront, and can be
+fetched again (`FactsArchive`).
+
+**What leaves the device.** Search terms and the store IDs of the library's titles go to
+CheapCharts, and the IMDb IDs of its films to Wikidata. Neither gets anything that says
+whose they are, and nothing about stars, notes or what was paid is sent anywhere but iCloud.
+
+**Phone page.** `PhoneLink` serves one page on the local network, at an address with a
+random code in it, while the Import screen is open. `LibraryFile` reads what is sent there
+and writes the spreadsheet, which can be read back whole.
 
 **Images.** Posters are downsampled to the size they are drawn at and kept in a memory
 cache, with the downloaded artwork in a disk cache under Caches

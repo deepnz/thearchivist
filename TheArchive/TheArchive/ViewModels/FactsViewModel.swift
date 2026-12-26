@@ -14,13 +14,16 @@ final class FactsViewModel: ObservableObject {
     /// What is known about each title, by its iTunes ID.
     @Published private(set) var facts: [String: TitleFacts] = [:]
     /// The series, shows, people and awards looked up so far.
-    @Published private(set) var sets: [String: CollectionSet] = [:]
+    @Published private(set) var sets: [String: CollectionSet] = [:] {
+        didSet { revision += 1 }
+    }
     /// Films that have never been cheaper than now, in the whole store.
     @Published private(set) var lows: [iTunesResult] = []
     /// Whether it is still working through the library.
     @Published private(set) var isRefreshing = false
 
-    /// Changes with `facts`. Comparing this is cheaper than comparing them.
+    /// Changes with `facts` and `sets`. Comparing this is cheaper than comparing
+    /// them.
     private(set) var revision = 0
 
     private let sources: FactSources
@@ -180,7 +183,12 @@ final class FactsViewModel: ObservableObject {
             let titles = try await sources.store(ids)
             take(titles)
             // A title that has left the store has no price any more.
-            change(Set(ids).subtracting(titles.map(\.id)), .store) { _, facts in facts.price = nil }
+            // Only an answer that has some of the titles says so of the others:
+            // an empty one can come of the wrong country, or of a fault.
+            change(Set(ids).subtracting(titles.map(\.id)), .store) { _, facts in
+                facts.price = nil
+                facts.isGone = !titles.isEmpty
+            }
 
         case .details(let ids, let type):
             try await pacer.waitInBackground(for: .cheapCharts)
@@ -232,6 +240,7 @@ final class FactsViewModel: ObservableObject {
 
     private static func apply(_ title: iTunesResult, to facts: inout TitleFacts) {
         facts.price = title.price
+        facts.isGone = false
         facts.currency = title.currency
         facts.minutes = title.minutes
         facts.rating = title.rating
@@ -366,7 +375,40 @@ final class FactsViewModel: ObservableObject {
         } catch {}
     }
 
-    // MARK: - Sets
+    // MARK: - Shelves
+
+    /// What the Discover page shows of the library.
+    struct Shelves {
+        let worthBuying: [LibraryItem]
+        let gained4K: [LibraryItem]
+        let gone: [LibraryItem]
+        let sets: [SetProgress]
+        let people: [Discovery.Person]
+    }
+
+    /// The last answers. Pages are drawn again at every move of focus, and going
+    /// through a big library each time would be felt.
+    private var lastShelves: (items: [LibraryItem], revision: Int, shelves: Shelves)?
+    private var lastMatches: (query: String, items: [LibraryItem], revision: Int, found: [LibraryItem])?
+
+    func shelves(for items: [LibraryItem]) -> Shelves {
+        if let lastShelves, lastShelves.revision == revision, lastShelves.items == items { return lastShelves.shelves }
+        let shelves = Shelves(worthBuying: Discovery.worthBuying(items, facts: facts),
+                              gained4K: Discovery.gained4K(items, facts: facts),
+                              gone: Discovery.gone(items, facts: facts),
+                              sets: startedSets(in: items),
+                              people: Discovery.people(items, facts: facts))
+        lastShelves = (items, revision, shelves)
+        return shelves
+    }
+
+    /// Titles in the library that go by a name, or have someone by that name.
+    func matches(_ query: String, in items: [LibraryItem]) -> [LibraryItem] {
+        if let last = lastMatches, last.query == query, last.revision == revision, last.items == items { return last.found }
+        let found = Discovery.matches(query, in: items, facts: facts)
+        lastMatches = (query, items, revision, found)
+        return found
+    }
 
     /// The sets someone has started and not finished, nearest to complete first.
     func startedSets(in library: [LibraryItem]) -> [SetProgress] {

@@ -70,6 +70,27 @@ final class FactsViewModelTests: XCTestCase {
         for _ in 0..<12 { await clock.advance(by: 20) }
     }
 
+    func test_refresh_marksTitlesThatLeftTheStore() async {
+        sell("1", 9.99)
+        let vm = makeViewModel()
+        let library = [item("1"), item("2", "Gilda"), item("3", "Vertigo", isWanted: true)]
+        vm.refresh(library)
+        await finish()
+        XCTAssertEqual(vm.shelves(for: library).gone.map(\.title), ["Gilda"], "a wanted title is no loss")
+
+        sell("2", 5)
+        vm.take([store["2"]!])
+        XCTAssertEqual(vm.shelves(for: library).gone, [], "it can come back")
+    }
+
+    func test_refresh_doesNotTakeAnEmptyAnswerForAnEmptyStore() async {
+        let vm = makeViewModel()
+        let library = [item("1"), item("2")]
+        vm.refresh(library)
+        await finish()
+        XCTAssertEqual(vm.shelves(for: library).gone, [])
+    }
+
     func test_refresh_worksThroughTheLibraryOnce() async {
         sell("1", 9.99); sell("2", 5); sell("3", 20, type: .series, show: "27")
         let vm = makeViewModel()

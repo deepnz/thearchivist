@@ -182,7 +182,7 @@ struct SearchView: View {
     }
 
     private func matches(_ query: String) -> [LibraryItem] {
-        Discovery.matches(query, in: libraryVM.items, facts: factsVM.facts)
+        factsVM.matches(query, in: libraryVM.items)
     }
 
     /// The library's own titles that fit, which a search by an actor or a

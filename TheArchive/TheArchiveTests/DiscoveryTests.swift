@@ -63,7 +63,7 @@ final class DiscoveryTests: XCTestCase {
         XCTAssertEqual(stats.currency, "EUR")
         XCTAssertEqual(stats.decades.map(\.name), ["1940s", "1990s"])
         XCTAssertEqual(stats.genres.first, .init(name: "Drama", count: 2))
-        XCTAssertEqual(stats.formats.map(\.name), ["4K", "4K UHD"])
+        XCTAssertEqual(stats.formats.map(\.name), ["4K", "4K UHD disc"])
         XCTAssertTrue(stats.directors.isEmpty, "one film is no pattern")
     }
 }

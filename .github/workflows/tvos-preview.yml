@@ -33,7 +33,7 @@ jobs:
       - name: Show the requests
         if: always()
         run: |
-          xcrun simctl spawn "$UDID" log show --last 25m --style compact --predicate 'eventMessage CONTAINS "REQ "' | grep -o 'REQ .*' | sort | uniq -c || true
+          sort /tmp/req.log | uniq -c || true
           cat /tmp/phone.log || true
       - name: Print the screenshots
         if: always()

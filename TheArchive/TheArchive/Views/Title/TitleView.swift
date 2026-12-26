@@ -5,6 +5,7 @@ import UIKit
 /// What can have focus on a title's page.
 enum TitleFocus: Hashable {
     case openInAppleTV, watched, prices
+    case trailer
     /// A series, a show or a person, by its set's ID.
     case link(String)
     case genre(String), addGenre
@@ -53,7 +54,7 @@ struct TitleView: View {
 
     /// The page over this one.
     private enum Cover: Identifiable, Hashable {
-        case prices, copy
+        case prices, copy, trailer(URL)
         case set(CollectionSet.Kind, name: String)
 
         var id: Self { self }
@@ -123,6 +124,7 @@ struct TitleView: View {
             switch cover {
             case .prices: PricesView(title: title, facts: known)
             case .copy: CopyView(title: title)
+            case .trailer(let url): TrailerView(url: url)
             case .set(let kind, let name): SetView(kind: kind, name: name)
             }
         }
@@ -411,6 +413,14 @@ struct TitleView: View {
         links += known.cast.filter { !directors.contains($0.id) }.map { (.person($0.id), $0.name, $0.name) }
         return ScrollView(.horizontal) {
             HStack(spacing: 16) {
+                if let trailer = (details ?? title).trailer {
+                    Button { cover = .trailer(trailer) } label: {
+                        chip("▶ Trailer", tint: ArchiveTheme.accent, isOn: false)
+                    }
+                    .buttonStyle(ArchiveFocusButtonStyle())
+                    .focused($focus, equals: .trailer)
+                    .accessibilityLabel("Play the trailer")
+                }
                 ForEach(links, id: \.kind.id) { link in
                     Button { cover = .set(link.kind, name: link.name) } label: {
                         chip(link.label, tint: ArchiveTheme.textPrimary, isOn: false)

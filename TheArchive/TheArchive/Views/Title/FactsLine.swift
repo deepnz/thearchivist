@@ -9,7 +9,7 @@ struct FactsLine: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 22) {
-                Text(facts.priceText ?? "Prices")
+                Text(facts.isGone ? "No longer sold" : facts.priceText ?? "Prices")
                     .font(ArchiveTheme.bodyFont(size: 28).weight(.bold))
                     .foregroundColor(isWorthBuying || facts.isAtLowest ? ArchiveTheme.accent : ArchiveTheme.textPrimary)
                 if facts.isAtLowest {

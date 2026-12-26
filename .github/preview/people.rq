@@ -1,0 +1,11 @@
+        SELECT DISTINCT ?imdb ?kind ?x ?name ?fame WHERE {
+          VALUES ?imdb { "tt0816692" "tt0119217" "tt0101272" "tt0105793" }
+          ?film wdt:P345 ?imdb.
+          { ?film wdt:P57 ?x. BIND("director" AS ?kind) }
+          UNION { ?film wdt:P161 ?x. BIND("cast" AS ?kind) }
+          UNION { ?film wdt:P179 ?x. ?x wdt:P31/wdt:P279* wd:Q24856. BIND("series" AS ?kind) }
+          UNION { ?film wdt:P166 ?x. ?x rdfs:label ?award. FILTER(LANG(?award) = "en" && STRSTARTS(?award, "Academy Award")) BIND("oscar" AS ?kind) }
+          ?x wikibase:sitelinks ?fame; rdfs:label ?name.
+          FILTER(LANG(?name) IN ("en", "mul"))
+        }
+        

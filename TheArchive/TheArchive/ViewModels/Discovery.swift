@@ -23,6 +23,12 @@ nonisolated enum Discovery {
             .sorted { (facts[$0.iTunesID]?.turned4K ?? "") > (facts[$1.iTunesID]?.turned4K ?? "") }
     }
 
+    /// Owned titles the store no longer has.
+    static func gone(_ items: [LibraryItem], facts: [String: TitleFacts]) -> [LibraryItem] {
+        items.filter { !$0.holding.isWanted && facts[$0.iTunesID]?.isGone == true }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     /// Something owned and not watched yet, other than what was suggested last.
     static func tonight(_ items: [LibraryItem], facts: [String: TitleFacts], genre: String?,
                         length: LibraryFilter.Length?, except last: String?) -> LibraryItem? {
@@ -116,7 +122,7 @@ nonisolated struct CollectionStats: Equatable {
             paid += item.holding.pricePaid ?? 0
             if let decade = LibraryFilter.decade(of: item.year) { decades[decade, default: 0] += 1 }
             for genre in item.genres { genres[genre, default: 0] += 1 }
-            for disc in item.holding.discs { formats[disc.title, default: 0] += 1 }
+            for disc in item.holding.discs { formats["\(disc.title) disc", default: 0] += 1 }
             guard let facts = facts[item.iTunesID] else { continue }
             if let price = facts.price {
                 value += price

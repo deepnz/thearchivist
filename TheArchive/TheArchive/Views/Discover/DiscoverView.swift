@@ -12,7 +12,7 @@ struct DiscoverView: View {
     @EnvironmentObject var factsVM: FactsViewModel
 
     private enum Target: Hashable {
-        case open, another, stats, phone, search
+        case open, another, stats, wall, phone, search
         case card(shelf: String, id: String)
     }
     @FocusState private var focus: Target?
@@ -21,7 +21,7 @@ struct DiscoverView: View {
         /// From the library, or from the store.
         case title(iTunesResult, isInLibrary: Bool)
         case set(CollectionSet.Kind, name: String)
-        case stats, phone
+        case stats, wall, phone
 
         var id: Self { self }
     }
@@ -34,7 +34,7 @@ struct DiscoverView: View {
 
     var body: some View {
         let items = libraryVM.items
-        let facts = factsVM.facts
+        let shelves = factsVM.shelves(for: items)
 
         ZStack {
             ArchiveTheme.background.ignoresSafeArea()
@@ -42,14 +42,15 @@ struct DiscoverView: View {
                 VStack(alignment: .leading, spacing: 44) {
                     top(items)
                         .focusSection()
-                        .defaultFocus($focus, pick(items) == nil ? .phone : .open, priority: .userInitiated)
+                        .defaultFocus($focus, items.isEmpty ? .search : pick(items) == nil ? .stats : .open, priority: .userInitiated)
 
                     titles("Worth Buying Now", "Wanted titles at your price, or at their lowest",
-                           Discovery.worthBuying(items, facts: facts))
-                    titles("Now in 4K", "Films you own that Apple has upgraded since you added them",
-                           Discovery.gained4K(items, facts: facts))
-                    sets(factsVM.startedSets(in: items))
-                    people(Discovery.people(items, facts: facts))
+                           shelves.worthBuying)
+                    titles("Now in 4K", "Titles you own that Apple has upgraded since you added them",
+                           shelves.gained4K)
+                    sets(shelves.sets)
+                    people(shelves.people)
+                    titles("Gone From the Store", "Titles you own that Apple no longer sells here", shelves.gone)
                     lows
 
                     if factsVM.isRefreshing {
@@ -73,6 +74,7 @@ struct DiscoverView: View {
                 TitleView(title: title, origin: isInLibrary ? .library : .search(listID: nil))
             case .set(let kind, let name): SetView(kind: kind, name: name)
             case .stats: StatsView(stats: CollectionStats(libraryVM.items, facts: factsVM.facts))
+            case .wall: PosterWallView(titles: libraryVM.items.filter { !$0.holding.isWanted }.shuffled())
             case .phone: PhoneView()
             }
         }
@@ -118,6 +120,9 @@ struct DiscoverView: View {
                 buttons(items)
             }
             .frame(maxWidth: .infinity, minHeight: 390, alignment: .leading)
+            collection(items)
+                .frame(width: 300)
+                .focusSection()
         }
     }
 
@@ -167,17 +172,34 @@ struct DiscoverView: View {
                      any: "Any Length", \.title)
             }
             Spacer(minLength: 0)
-            if !items.isEmpty {
-                Button { cover = .stats } label: { ArchiveButtonLabel(title: "In Numbers", systemImage: "chart.bar") }
-                    .buttonStyle(.archiveLabel())
-                    .focused($focus, equals: .stats)
-            }
-            Button { cover = .phone } label: { ArchiveButtonLabel(title: "Import", systemImage: "iphone") }
-                .buttonStyle(.archiveLabel())
-                .focused($focus, equals: .phone)
-                .accessibilityLabel("Import and export")
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// What there is to do with the collection as a whole.
+    private func collection(_ items: [LibraryItem]) -> some View {
+        VStack(spacing: 22) {
+            if !items.isEmpty {
+                Button { cover = .stats } label: {
+                    ArchiveButtonLabel(title: "In Numbers", systemImage: "chart.bar", expands: true)
+                }
+                .buttonStyle(.archiveLabel())
+                .focused($focus, equals: .stats)
+            }
+            if items.contains(where: { !$0.holding.isWanted }) {
+                Button { cover = .wall } label: {
+                    ArchiveButtonLabel(title: "Poster Wall", systemImage: "square.grid.3x3", expands: true)
+                }
+                .buttonStyle(.archiveLabel())
+                .focused($focus, equals: .wall)
+            }
+            Button { cover = .phone } label: {
+                ArchiveButtonLabel(title: "Import", systemImage: "iphone", expands: true)
+            }
+            .buttonStyle(.archiveLabel())
+            .focused($focus, equals: .phone)
+            .accessibilityLabel("Import and export")
+        }
     }
 
     private func menu<Value: Hashable>(_ title: String, icon: String, _ selection: Binding<Value?>, _ values: [Value],

@@ -8,13 +8,17 @@ extension FactSources {
         let imdb = ["960891136": "tt0816692", "1520266716": "tt0119217", "300913833": "tt0112697", "311726400": "tt0120382",
                     "218725367": "tt0099653", "286147467": "tt0177789", "267656434": "tt0101272", "315584649": "tt0105793",
                     "286041794": "tt0114694", "303609201": "tt0107211", "1520286508": "tt0160862"]
+        func log(_ line: String) {
+            guard let file = fopen("/tmp/req.log", "a") else { return }
+            fputs(line + "\n", file); fclose(file)
+        }
         func check<T>(_ what: String, _ count: (T) -> String, _ work: () async throws -> T) async throws -> T {
             do {
                 let answer = try await work()
-                NSLog("REQ ok %@: %@", what, count(answer))
+                log("REQ ok \(what): \(count(answer))")
                 return answer
             } catch {
-                NSLog("REQ ERROR %@: %@", what, String(describing: error))
+                log("REQ ERROR \(what): \(String(describing: error).prefix(300))")
                 throw error
             }
         }

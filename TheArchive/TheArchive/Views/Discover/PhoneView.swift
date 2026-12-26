@@ -19,7 +19,7 @@ struct PhoneView: View {
                     detail: "Add a list of titles from your phone or computer, or save your library there.") {
             HStack(alignment: .top, spacing: 80) {
                 address
-                    .frame(width: 440)
+                    .frame(width: 520)
                 VStack(alignment: .leading, spacing: 24) {
                     step("1", "Point your phone’s camera at the code, or type the address into a browser. It has to be on the same Wi-Fi as this Apple TV.")
                     step("2", "Paste titles, or links from CheapCharts, one to a line. You can also choose a file, such as a Letterboxd export.")
@@ -65,12 +65,12 @@ struct PhoneView: View {
         case .starting:
             ProgressView()
                 .tint(ArchiveTheme.accent)
-                .frame(width: 440, height: 440)
+                .frame(width: 520, height: 440)
         case .failed:
             Text("Couldn’t open a page for your phone. Check that this Apple TV is on your network.")
                 .font(ArchiveTheme.calloutFont())
                 .foregroundColor(ArchiveTheme.textMuted)
-                .frame(width: 440, height: 440)
+                .frame(width: 520, height: 440)
         case .ready(let url):
             VStack(spacing: 20) {
                 if let code = Self.code(for: url) {
@@ -79,13 +79,13 @@ struct PhoneView: View {
                         .resizable()
                         .frame(width: 380, height: 380)
                         .padding(30)
-                        .background(Color.white)
+                        .background(Color.white, ignoresSafeAreaEdges: [])
                 }
                 Text(url.absoluteString)
                     .font(ArchiveTheme.bodyFont(size: 26).weight(.bold))
                     .foregroundColor(ArchiveTheme.accent)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.85)
             }
         }
     }
@@ -105,6 +105,7 @@ struct PhoneView: View {
             Text(text)
                 .font(ArchiveTheme.bodyFont(size: 26))
                 .foregroundColor(ArchiveTheme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }

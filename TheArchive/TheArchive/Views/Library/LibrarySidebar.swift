@@ -10,6 +10,7 @@ import SwiftUI
 struct LibrarySidebar: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
+    @EnvironmentObject var factsVM: FactsViewModel
 
     let focus: FocusState<LibraryFocus?>.Binding
     let actions: WatchlistActions
@@ -25,7 +26,7 @@ struct LibrarySidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(TypeFilter.allCases, id: \.self) { type in
-                    row(type.title, .section(type)) {
+                    row(type.title, .section(type), count: type == .wanted ? worthBuying : 0) {
                         watchlistVM.selectedListID = nil
                         libraryVM.typeFilter = type
                     }
@@ -89,7 +90,12 @@ struct LibrarySidebar: View {
         .defaultFocus(focus, selectedRow, priority: .userInitiated)
     }
 
-    private func row(_ title: String, _ row: LibraryFocus, select: @escaping () -> Void) -> some View {
+    /// How many wanted titles are down to a price worth buying at.
+    private var worthBuying: Int {
+        libraryVM.items.filter { $0.isWorthBuying(factsVM[$0]) }.count
+    }
+
+    private func row(_ title: String, _ row: LibraryFocus, count: Int = 0, select: @escaping () -> Void) -> some View {
         // A plain Button rather than List selection: outside a split view,
         // List's selection binding does not drive the grid on tvOS.
         let isSelected = row == selectedRow
@@ -97,11 +103,23 @@ struct LibrarySidebar: View {
             // Fill and border share one shape and one set of insets, so the
             // selection highlight and the focus ring sit exactly on top of
             // each other. Padding between them left a visible gap.
-            Text(title)
-                .font(ArchiveTheme.bodyFont(size: 28))
-                .lineLimit(1)
-                .foregroundColor(isSelected ? ArchiveTheme.accent : ArchiveTheme.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                Text(title)
+                    .font(ArchiveTheme.bodyFont(size: 28))
+                    .lineLimit(1)
+                    .foregroundColor(isSelected ? ArchiveTheme.accent : ArchiveTheme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if count > 0 {
+                    Text(String(count))
+                        .font(ArchiveTheme.monoFont(size: 22).weight(.bold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 34)
+                        .frame(height: 32)
+                        .background(ArchiveTheme.accent, in: RoundedRectangle(cornerRadius: 4))
+                        .accessibilityLabel(count == 1 ? "1 at a good price" : "\(count) at a good price")
+                }
+            }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .background(

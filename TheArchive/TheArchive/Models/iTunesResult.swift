@@ -48,6 +48,18 @@ nonisolated struct iTunesResult: CatalogueTitle, Identifiable, Hashable {
     var minutes: Int? = nil
     /// How many episodes a season has.
     var episodes: Int? = nil
+    /// Today's price in HD, or in SD where it has no other. Nil when it is not
+    /// for sale.
+    var price: Double? = nil
+    var currency: String? = nil
+    /// A film's director, or the show a season belongs to.
+    var maker: String? = nil
+    /// The show, as Apple numbers it.
+    var showID: String? = nil
+    /// The set of films it is also sold in.
+    var bundle: FilmBundle? = nil
+    /// A film's trailer.
+    var trailer: URL? = nil
 
     /// The tags it gets when it is added.
     var tags: [String] { genre.map { Genre.tags(from: [$0]) } ?? [] }
@@ -61,6 +73,22 @@ nonisolated struct iTunesResult: CatalogueTitle, Identifiable, Hashable {
         let (hours, rest) = minutes.quotientAndRemainder(dividingBy: 60)
         if hours == 0 { return "\(rest) min" }
         return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
+    }
+
+    /// A description without the markup some records carry, such as
+    /// "Emmy&#174;-nominated" and "<i>Malcolm in the Middle</i>".
+    static func plain(_ text: String) -> String {
+        var plain = text
+            .replacing(#/<br ?/?>/#.ignoresCase(), with: "\n")
+            .replacing(#/</?[a-zA-Z][^<>]*>/#, with: "")
+            .replacing(#/&#([0-9]{1,7});/#) { match in
+                UInt32(match.1).flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? ""
+            }
+        // The ampersand last, or "&amp;lt;" would be read twice.
+        for (code, character) in [("&quot;", "\""), ("&apos;", "'"), ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] {
+            plain = plain.replacingOccurrences(of: code, with: character)
+        }
+        return plain.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The release year, or 0 when the record has no usable date.
@@ -90,6 +118,8 @@ nonisolated extension iTunesResult: Decodable {
         case artworkUrl100, primaryGenreName
         case longDescription, shortDescription, contentAdvisoryRating
         case trackTimeMillis, trackCount
+        case artistName, artistId, currency, previewUrl
+        case trackPrice, trackHdPrice, collectionPrice, collectionHdPrice
     }
 
     init(from decoder: Decoder) throws {
@@ -167,10 +197,26 @@ nonisolated extension iTunesResult: Decodable {
             guard let value = try? c.decodeIfPresent(Int.self, forKey: key) else { return nil }
             return value > 0 ? value : nil
         }
-        synopsis = text(.longDescription) ?? text(.shortDescription)
+        synopsis = (text(.longDescription) ?? text(.shortDescription)).map(Self.plain)
         rating = text(.contentAdvisoryRating)
         minutes = number(.trackTimeMillis).map { Int((Double($0) / 60_000).rounded()) }
         // On a film bundle this counts the films in it.
         episodes = type == .series ? number(.trackCount) : nil
+
+        // The store writes -1 for a title it does not sell.
+        func amount(_ key: CodingKeys) -> Double? {
+            guard let value = try? c.decodeIfPresent(Double.self, forKey: key) else { return nil }
+            return value > 0 ? value : nil
+        }
+        let setPrice = amount(.collectionHdPrice) ?? amount(.collectionPrice)
+        let isFilmByItself = type == .film && trackId != nil
+        price = isFilmByItself ? amount(.trackHdPrice) ?? amount(.trackPrice) : setPrice
+        currency = text(.currency)
+        maker = text(.artistName)
+        trailer = type == .film ? text(.previewUrl).flatMap(URL.init(string:)) : nil
+        showID = type == .series ? number(.artistId).map(String.init) : nil
+        if isFilmByItself, let collectionId, let collectionName, (number(.trackCount) ?? 0) > 1 {
+            bundle = FilmBundle(id: "\(collectionId)", name: collectionName, price: setPrice)
+        }
     }
 }

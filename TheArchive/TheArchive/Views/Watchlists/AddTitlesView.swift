@@ -14,6 +14,7 @@ struct AddTitlesView: View {
 
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
+    @EnvironmentObject var factsVM: FactsViewModel
     @Environment(\.dismiss) private var dismiss
 
     private enum Target: Hashable {
@@ -56,7 +57,7 @@ struct AddTitlesView: View {
                             ForEach(titles) { item in
                                 let isPicked = picked.contains(item.iTunesID)
                                 Button { toggle(item, isPicked: isPicked) } label: {
-                                    PosterCardView(item: item, isPicked: isPicked)
+                                    PosterCardView(item: item, isPicked: isPicked, facts: factsVM[item])
                                 }
                                 .buttonStyle(ArchivePosterButtonStyle())
                                 .focused($focus, equals: .title(item.id))

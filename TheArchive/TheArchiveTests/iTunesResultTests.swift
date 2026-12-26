@@ -33,4 +33,16 @@ final class iTunesResultTests: XCTestCase {
         let results = try iTunesLookupService.parse(Data(json.utf8))
         XCTAssertEqual(results.first?.year, 2000)
     }
+
+    func test_synopsis_losesItsMarkup() {
+        XCTAssertEqual(iTunesResult.plain("Emmy&#174;-nominated (<i>Malcolm in the Middle</i>) &amp; more<br/>Next"),
+                       "Emmy®-nominated (Malcolm in the Middle) & more\nNext")
+        XCTAssertEqual(iTunesResult.plain("If x < 3 and y > 2, &amp;lt;"), "If x < 3 and y > 2, &lt;")
+    }
+
+    func test_decode_readsAFilmsTrailer() throws {
+        let json = #"{"trackId":1,"trackName":"Ghost","kind":"feature-movie","previewUrl":"https://video-ssl.itunes.apple.com/a.m4v"}"#
+        let film = try JSONDecoder().decode(iTunesResult.self, from: Data(json.utf8))
+        XCTAssertEqual(film.trailer?.host(), "video-ssl.itunes.apple.com")
+    }
 }

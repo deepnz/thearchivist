@@ -3,9 +3,12 @@ import Combine
 
 @main
 struct TheArchiveApp: App {
-    @StateObject private var libraryVM = LibraryViewModel(store: TheArchiveApp.store)
-    @StateObject private var searchVM = SearchViewModel(services: .live)
-    @StateObject private var watchlistVM = WatchlistViewModel(store: TheArchiveApp.store)
+    @StateObject private var libraryVM: LibraryViewModel
+    @StateObject private var searchVM: SearchViewModel
+    @StateObject private var watchlistVM: WatchlistViewModel
+    @StateObject private var factsVM: FactsViewModel
+    @StateObject private var importVM: ImportViewModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = TabTag.library
     /// How many times Back in Search has led to the list it was opened for.
     @State private var returnsFromSearch = 0
@@ -21,6 +24,24 @@ struct TheArchiveApp: App {
     private enum TabTag {
         static let library = 0
         static let search = 2
+        static let discover = 3
+    }
+
+    init() {
+        // One pacer for everything that asks the services: the limits are the
+        // device's, whichever page the requests come from.
+        let pacer = RequestPacer()
+        let services = TitleSearch.live
+        let library = LibraryViewModel(store: TheArchiveApp.store)
+        let watchlists = WatchlistViewModel(store: TheArchiveApp.store)
+        let facts = FactsViewModel(sources: .live, archive: .live, pacer: pacer)
+        library.facts = facts
+        _libraryVM = StateObject(wrappedValue: library)
+        _watchlistVM = StateObject(wrappedValue: watchlists)
+        _searchVM = StateObject(wrappedValue: SearchViewModel(services: services, pacer: pacer))
+        _factsVM = StateObject(wrappedValue: facts)
+        _importVM = StateObject(wrappedValue: ImportViewModel(library: library, watchlists: watchlists,
+                                                              services: services, pacer: pacer))
     }
 
     var body: some Scene {
@@ -39,6 +60,9 @@ struct TheArchiveApp: App {
                 SearchView(returnToList: returnFromSearch)
                     .tabItem { Label("Search Apple TV", systemImage: "magnifyingglass") }
                     .tag(TabTag.search)
+                DiscoverView(openSearch: { openSearch(for: nil) })
+                    .tabItem { Label("Discover", systemImage: "sparkles") }
+                    .tag(TabTag.discover)
             }
             .onExitCommand(perform: backFromSearchTab)
             .onAppear {
@@ -65,6 +89,12 @@ struct TheArchiveApp: App {
                 // Back in the Library, the errand that led to Search is over.
                 if tab == TabTag.library { searchVM.targetListID = nil }
             }
+            // What changes in the library decides what there is to look up.
+            .onChange(of: libraryVM.items.map(\.lookUpKey)) { _, _ in factsVM.refresh(libraryVM.items) }
+            .onChange(of: scenePhase) { _, phase in
+                // Prices move overnight, and the app can stay open for days.
+                if phase == .active { factsVM.refresh(libraryVM.items) }
+            }
             .onChange(of: libraryVM.isOffline) { _, isOffline in
                 if !isOffline { connectionRestored() }
             }
@@ -73,6 +103,8 @@ struct TheArchiveApp: App {
             .environmentObject(libraryVM)
             .environmentObject(searchVM)
             .environmentObject(watchlistVM)
+            .environmentObject(factsVM)
+            .environmentObject(importVM)
             .task {
                 // Resolved before the user can reach Search: every request in
                 // that path needs the storefront, and StoreKit only offers it
@@ -122,6 +154,8 @@ struct TheArchiveApp: App {
         libraryVM.retryUnsaved()
         watchlistVM.retryUnsaved()
         searchVM.connectionRestored()
+        factsVM.refresh(libraryVM.items)
+        importVM.resume()
     }
 
     private func loadData() async {
@@ -148,4 +182,9 @@ struct TheArchiveApp: App {
         }
         #endif
     }
+}
+
+private extension LibraryItem {
+    /// The part of a title that decides what to look up about it.
+    var lookUpKey: String { holding.isWanted ? "\(iTunesID) wanted" : iTunesID }
 }

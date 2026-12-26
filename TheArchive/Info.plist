@@ -18,6 +18,8 @@
 	<string>3</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>The Archivist opens a page on your network for adding titles from your phone.</string>
 	<key>NSiCloudUsageDescription</key>
 	<string>The Archivist uses iCloud to sync your library across your devices.</string>
 	<key>TVTopShelfImage</key>

@@ -8,6 +8,8 @@ enum SimDevStore {
         let genres: [String]
         let watched: Bool
         let dateAdded: Date
+        // Missing from files written before there was one.
+        var holding: Holding? = nil
     }
 
     private struct ListDTO: Codable {
@@ -50,7 +52,8 @@ enum SimDevStore {
             return LibraryItem(id: dto.id, catalogID: dto.catalogID, iTunesID: dto.iTunesID,
                                title: dto.title, year: dto.year, type: type,
                                artworkURL: dto.artworkURL, genres: Genre.tags(from: dto.genres),
-                               watched: dto.watched, dateAdded: dto.dateAdded)
+                               watched: dto.watched, dateAdded: dto.dateAdded,
+                               holding: dto.holding ?? Holding())
         }
         let lists = payload.lists.map { Watchlist(id: $0.id, name: $0.name, itemIDs: $0.itemIDs) }
         return (items, lists)
@@ -66,7 +69,7 @@ enum SimDevStore {
                 ItemDTO(id: $0.id, catalogID: $0.catalogID, iTunesID: $0.iTunesID,
                         title: $0.title, artworkURL: $0.artworkURL, type: $0.type.rawValue,
                         year: $0.year, genres: $0.genres, watched: $0.watched,
-                        dateAdded: $0.dateAdded)
+                        dateAdded: $0.dateAdded, holding: $0.holding)
             },
             lists: lists.map { ListDTO(id: $0.id, name: $0.name, itemIDs: $0.itemIDs) }
         )

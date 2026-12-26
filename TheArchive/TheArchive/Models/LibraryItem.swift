@@ -17,6 +17,8 @@ nonisolated struct LibraryItem: CatalogueTitle, StoredRecord, Identifiable, Hash
     var genres: [String]
     var watched: Bool
     var dateAdded: Date
+    /// Owned or wanted, and what else its owner keeps about it.
+    var holding = Holding()
     // Preserved so updates retain the server changeTag
     var ckRecord: CKRecord?
 
@@ -43,6 +45,7 @@ nonisolated struct LibraryItem: CatalogueTitle, StoredRecord, Identifiable, Hash
         if catalogID != base?.catalogID { item.catalogID = catalogID }
         if genres != base?.genres { item.genres = genres }
         if watched != base?.watched { item.watched = watched }
+        item.holding = holding.rebased(onto: stored.holding, since: base?.holding ?? Holding())
         return item
     }
 
@@ -57,6 +60,7 @@ nonisolated struct LibraryItem: CatalogueTitle, StoredRecord, Identifiable, Hash
         static let genres = "genres"
         static let watched = "watched"
         static let dateAdded = "dateAdded"
+        static let holding = "holding"
     }
 
     static let recordType = "LibraryItem"
@@ -82,6 +86,9 @@ nonisolated struct LibraryItem: CatalogueTitle, StoredRecord, Identifiable, Hash
         }
         record[Keys.watched] = watched ? 1 : 0
         record[Keys.dateAdded] = dateAdded
+        // Left out while there is nothing in it, so that a title which uses none
+        // of it saves even where this field has not been deployed.
+        record[Keys.holding] = holding.stored
         return record
     }
 
@@ -110,11 +117,13 @@ nonisolated struct LibraryItem: CatalogueTitle, StoredRecord, Identifiable, Hash
         self.genres = Genre.tags(from: record[Keys.genres] as? [String] ?? [])
         self.watched = watchedInt == 1
         self.dateAdded = dateAdded
+        self.holding = Holding(stored: record[Keys.holding] as? String)
         self.ckRecord = record
     }
 
     init(id: String, catalogID: String, iTunesID: String, title: String, year: Int,
-         type: MediaType, artworkURL: String, genres: [String], watched: Bool, dateAdded: Date) {
+         type: MediaType, artworkURL: String, genres: [String], watched: Bool, dateAdded: Date,
+         holding: Holding = Holding()) {
         self.id = id
         self.catalogID = catalogID
         self.iTunesID = iTunesID
@@ -125,6 +134,7 @@ nonisolated struct LibraryItem: CatalogueTitle, StoredRecord, Identifiable, Hash
         self.genres = genres
         self.watched = watched
         self.dateAdded = dateAdded
+        self.holding = holding
         self.ckRecord = nil
     }
 }

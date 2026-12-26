@@ -110,6 +110,13 @@ enum CheapChartsService {
         try page(from: data).candidates
     }
 
+    /// The store IDs of the titles in any CheapCharts answer.
+    static func storeIDs(in data: Data) throws -> [String] {
+        let response = try JSONDecoder().decode(CheapChartsSearchResponse.self, from: data)
+        guard response.status == "success" else { throw Failure.searchFailed }
+        return response.items.compactMap(\.storeID)
+    }
+
     static func page(from data: Data) throws -> Page {
         let response = try JSONDecoder().decode(CheapChartsSearchResponse.self, from: data)
         guard response.status == "success" else { throw Failure.searchFailed }

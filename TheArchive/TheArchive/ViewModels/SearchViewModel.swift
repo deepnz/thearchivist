@@ -72,10 +72,7 @@ final class SearchViewModel: ObservableObject {
     private(set) var query = ""
 
     private let services: TitleSearch
-    private let now: () -> Date
-    private let sleep: (TimeInterval) async throws -> Void
-
-    private var pacer = SearchPacer()
+    private let pacer: RequestPacer
     private var search: (key: String, task: Task<Void, Never>)? = nil
     /// Whether that search is still waiting for typing to pause.
     private var isWaiting = false
@@ -86,13 +83,16 @@ final class SearchViewModel: ObservableObject {
     /// Titles looked up so far. The next letter finds many of the same ones.
     private var known: [String: iTunesResult] = [:]
 
-    /// The clock can be replaced for tests.
-    init(services: TitleSearch,
-         now: @escaping () -> Date = { Date() },
-         sleep: @escaping (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+    init(services: TitleSearch, pacer: RequestPacer) {
         self.services = services
-        self.now = now
-        self.sleep = sleep
+        self.pacer = pacer
+    }
+
+    /// With a clock of its own, for tests.
+    convenience init(services: TitleSearch,
+                     now: @escaping () -> Date = { Date() },
+                     sleep: @escaping (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+        self.init(services: services, pacer: RequestPacer(now: now, sleep: sleep))
     }
 
     // MARK: - Searching
@@ -143,7 +143,7 @@ final class SearchViewModel: ObservableObject {
 
     private func run(_ text: String, key: String, asked: Bool) async {
         do {
-            if !asked { try await sleep(pacer.delayWhileTyping(text, at: now())) }
+            if !asked { try await pacer.sleep(pacer.delayWhileTyping(text)) }
             try Task.checkCancellation()
             isWaiting = false
             let answer = try await results(for: text)
@@ -191,7 +191,7 @@ final class SearchViewModel: ObservableObject {
     private func findBoth(_ text: String) async throws -> CheapChartsService.Page {
         if !CheapChartsService.isSlowTogether(text) {
             do {
-                try await waitForRoom(at: .cheapCharts)
+                try await pacer.waitForRoom(at: .cheapCharts)
                 return try await services.find(text, .all, 0)
             } catch where SearchFailure(error) == .unavailable {}
         }
@@ -212,24 +212,14 @@ final class SearchViewModel: ObservableObject {
     /// service fails or does not answer.
     private func ask<Answer>(_ service: SearchPacer.Service, leaving reserve: Int = 0,
                              _ request: () async throws -> Answer) async throws -> Answer {
-        try await waitForRoom(at: service, leaving: reserve)
+        try await pacer.waitForRoom(at: service, leaving: reserve)
         do {
             return try await request()
         } catch where SearchFailure(error) == .unavailable {
-            try await sleep(1)
-            try await waitForRoom(at: service, leaving: reserve)
+            try await pacer.sleep(1)
+            try await pacer.waitForRoom(at: service, leaving: reserve)
             return try await request()
         }
-    }
-
-    /// Waits until a service can take another request, and counts it as sent.
-    private func waitForRoom(at service: SearchPacer.Service, leaving reserve: Int = 0) async throws {
-        // Looks again after waiting: another request may have been faster.
-        while case let delay = pacer.delay(before: service, at: now(), leaving: reserve), delay > 0 {
-            try await sleep(delay)
-        }
-        try Task.checkCancellation()
-        pacer.record(service, at: now())
     }
 
     private func lookUp(_ candidates: [CheapChartsService.Candidate]) async throws -> [iTunesResult] {
@@ -238,7 +228,7 @@ final class SearchViewModel: ObservableObject {
         // The store gives some titles no date, or one years ahead: the Star
         // Wars trilogy is out in 2030. CheapCharts has a real year for those.
         let years = Dictionary(candidates.map { ($0.storeID, $0.year) }, uniquingKeysWith: { first, _ in first })
-        let thisYear = Calendar(identifier: .gregorian).component(.year, from: now())
+        let thisYear = Calendar(identifier: .gregorian).component(.year, from: pacer.now())
         return titles.map { title in
             guard title.year == 0 || title.year > thisYear,
                   let year = years[title.id] ?? nil else { return title }

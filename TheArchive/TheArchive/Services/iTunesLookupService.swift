@@ -41,18 +41,48 @@ enum iTunesLookupService {
             Array(ids[$0..<min($0 + batchSize, ids.count)])
         }) {
             guard let url = lookupURL(ids: batch) else { continue }
-            let request = URLRequest(url: url, timeoutInterval: TitleSearch.timeout)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
-                if status == 403 || status == 429 { throw TooManyRequests() }
-                throw URLError(.badServerResponse)
-            }
-            for result in try parse(data) {
+            for result in try await request(url) {
                 resolved[result.id] = result
             }
         }
 
         return ids.compactMap { resolved[$0] }
+    }
+
+    /// What to list beneath a title.
+    nonisolated enum Contents: String {
+        /// The seasons of a show.
+        case seasons = "tvSeason"
+        /// The films in a bundle.
+        case films = "movie"
+    }
+
+    static func contentsURL(of id: String, _ contents: Contents, country: String = Storefront.current) -> URL? {
+        var components = URLComponents(string: base)
+        components?.queryItems = [
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "entity", value: contents.rawValue),
+            URLQueryItem(name: "country", value: country.uppercased()),
+            // Fifty by default, which a long-running show passes.
+            URLQueryItem(name: "limit", value: "200"),
+        ]
+        return components?.url
+    }
+
+    /// Everything the store sells of a show, or every film in a bundle.
+    static func contents(of id: String, _ contents: Contents) async throws -> [iTunesResult] {
+        guard let url = contentsURL(of: id, contents) else { return [] }
+        return try await request(url).filter { $0.id != id }
+    }
+
+    private static func request(_ url: URL) async throws -> [iTunesResult] {
+        let request = URLRequest(url: url, timeoutInterval: TitleSearch.timeout)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
+            if status == 403 || status == 429 { throw TooManyRequests() }
+            throw URLError(.badServerResponse)
+        }
+        return try parse(data)
     }
 
     static func parse(_ data: Data) throws -> [iTunesResult] {

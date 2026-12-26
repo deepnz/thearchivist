@@ -4,9 +4,12 @@ import UIKit
 
 /// What can have focus on a title's page.
 enum TitleFocus: Hashable {
-    case openInAppleTV, watched
+    case openInAppleTV, watched, prices
+    case trailer
+    /// A series, a show or a person, by its set's ID.
+    case link(String)
     case genre(String), addGenre
-    case library, list(String), newList, tryAgain
+    case library, wanted, copy, list(String), newList, tryAgain
 }
 
 /// A title's page: what it is on the left, where it is filed on the right.
@@ -30,6 +33,7 @@ struct TitleView: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
     @EnvironmentObject var searchVM: SearchViewModel
+    @EnvironmentObject var factsVM: FactsViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -43,6 +47,19 @@ struct TitleView: View {
     /// The description and the like, for a title opened from the library, which
     /// does not keep them. A search result comes with its own.
     @State private var details: iTunesResult? = nil
+
+    /// The price, the formats, and who made it. Filled in once the page is open,
+    /// and known at once for a title that has been looked up before.
+    @State private var facts: TitleFacts? = nil
+
+    /// The page over this one.
+    private enum Cover: Identifiable, Hashable {
+        case prices, copy, trailer(URL)
+        case set(CollectionSet.Kind, name: String)
+
+        var id: Self { self }
+    }
+    @State private var cover: Cover? = nil
 
     @State private var prompt: TextPrompt? = nil
     @State private var asksToRemove = false
@@ -77,6 +94,8 @@ struct TitleView: View {
                            isOutcome: outcome?.focus == focus && outcome != nil,
                            isUnsaved: isUnsaved,
                            onLibrary: pressLibrary,
+                           onWanted: pressWanted,
+                           onCopy: { cover = .copy },
                            onList: { report(actions.toggle($0), at: .list($0.id)) },
                            onNewList: askForListName,
                            onTryAgain: tryAgain)
@@ -84,7 +103,7 @@ struct TitleView: View {
                     .focusSection()
                     // Not the library button once the title is in there: that
                     // one removes it.
-                    .defaultFocus($focus, item == nil ? .library : firstListRow, priority: .userInitiated)
+                    .defaultFocus($focus, item == nil || actions.isWanted ? .library : firstListRow, priority: .userInitiated)
             }
             .padding(.vertical, 12)
         }
@@ -98,10 +117,18 @@ struct TitleView: View {
             DispatchQueue.main.async { focus = start }
         }
         .task {
-            guard case .library = origin else { return }
-            details = await searchVM.details(of: title.id)
+            if case .library = origin { details = await searchVM.details(of: title.id) }
+            facts = await factsVM.details(of: details ?? title)
         }
-        .alert("Remove from Library?", isPresented: $asksToRemove) {
+        .fullScreenCover(item: $cover) { cover in
+            switch cover {
+            case .prices: PricesView(title: title, facts: known)
+            case .copy: CopyView(title: title)
+            case .trailer(let url): TrailerView(url: url)
+            case .set(let kind, let name): SetView(kind: kind, name: name)
+            }
+        }
+        .alert(actions.isWanted ? "Take off Wanted?" : "Remove from Library?", isPresented: $asksToRemove) {
             Button("Remove", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -132,6 +159,9 @@ struct TitleView: View {
         if let outcome, outcome.focus == focus { return outcome.text }
         switch focus {
         case .library: return actions.libraryHint
+        case .wanted: return actions.wantedHint
+        case .copy: return "Your stars, discs, what you paid and your notes."
+        case .prices: return "Every price it has had, and the price to buy it at."
         case .watched: return actions.watchedHint
         case .newList: return actions.newListHint
         case .list(let id):
@@ -152,20 +182,33 @@ struct TitleView: View {
     }
 
     private func pressLibrary() {
-        if actions.item == nil {
+        if actions.item == nil || actions.isWanted {
             report(actions.addToLibrary(), at: .library)
         } else {
             asksToRemove = true
         }
     }
 
+    private func pressWanted() {
+        // Asked only if there is something to lose by it.
+        let isEmpty = watchlistVM.lists(containing: title.id).isEmpty && actions.item?.holding == Holding(isWanted: true)
+        if actions.isWanted, !isEmpty {
+            asksToRemove = true
+        } else if actions.isWanted {
+            remove()
+        } else {
+            report(actions.toggleWanted(), at: .wanted)
+        }
+    }
+
     private func remove() {
+        let control: TitleFocus = actions.isWanted ? .wanted : .library
         let text = actions.removeFromLibrary()
         if case .library = origin {
             // The poster this page was opened from is gone.
             dismiss()
         } else {
-            report(text, at: .library)
+            report(text, at: control)
         }
     }
 
@@ -296,6 +339,13 @@ struct TitleView: View {
                 .frame(width: 64, height: 2)
                 .padding(.top, 16)
 
+            // It takes up its place before anything is known, so nothing below
+            // moves when it is.
+            FactsLine(facts: known, isWorthBuying: item?.isWorthBuying(known) == true) { cover = .prices }
+                .focused($focus, equals: .prices)
+                .padding(.top, 14)
+                .padding(.leading, -12)
+
             if let synopsis = title.synopsis {
                 description(synopsis)
                     .padding(.top, 24)
@@ -323,6 +373,9 @@ struct TitleView: View {
             }
             .padding(.top, 30)
 
+            links
+                .padding(.top, 22)
+
             // A title is tagged once it is in the library, where the genres
             // sort it. Until then they only take up their place, so nothing
             // above them moves when they appear.
@@ -344,6 +397,48 @@ struct TitleView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: details == nil)
     }
 
+    /// What is known now: what this page asked for, or what was fetched for the
+    /// library before, or just the price the store gave with a search result.
+    private var known: TitleFacts {
+        facts ?? factsVM.facts[title.id] ?? TitleFacts(price: title.price, currency: title.currency)
+    }
+
+    /// Where else to go from here: the other seasons, the series, and the people.
+    private var links: some View {
+        var links: [(kind: CollectionSet.Kind, name: String, label: String)] = []
+        if let show = known.showID ?? title.showID { links.append((.show(show), title.name, "All Seasons")) }
+        links += known.series.prefix(2).map { (.series($0.id), $0.name, $0.name) }
+        links += known.directors.prefix(2).map { (.person($0.id), $0.name, "Dir. \($0.name)") }
+        let directors = Set(known.directors.map(\.id))
+        links += known.cast.filter { !directors.contains($0.id) }.map { (.person($0.id), $0.name, $0.name) }
+        return ScrollView(.horizontal) {
+            HStack(spacing: 16) {
+                if let trailer = (details ?? title).trailer {
+                    Button { cover = .trailer(trailer) } label: {
+                        chip("▶ Trailer", tint: ArchiveTheme.accent, isOn: false)
+                    }
+                    .buttonStyle(ArchiveFocusButtonStyle())
+                    .focused($focus, equals: .trailer)
+                    .accessibilityLabel("Play the trailer")
+                }
+                ForEach(links, id: \.kind.id) { link in
+                    Button { cover = .set(link.kind, name: link.name) } label: {
+                        chip(link.label, tint: ArchiveTheme.textPrimary, isOn: false)
+                    }
+                    .buttonStyle(ArchiveFocusButtonStyle())
+                    .focused($focus, equals: .link(link.kind.id))
+                }
+            }
+            // Room for the one in focus to grow. The row is cut off at its ends,
+            // or a long cast would run on behind the panel.
+            .padding(10)
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: 62)
+        .padding(-10)
+        .focusSection()
+    }
+
     /// The store's description. It has no line limit: with a layout priority
     /// below the rest of the column, it gets the height they leave, and is cut
     /// off only where the page ends.
@@ -356,7 +451,7 @@ struct TitleView: View {
 
     /// The title's catalogue number, stamped in when it gets one.
     private func slate(_ item: LibraryItem?) -> some View {
-        let label = item?.catalogLabel ?? "NOT IN YOUR LIBRARY"
+        let label = item.map { $0.holding.isWanted ? "WANTED · \($0.catalogLabel)" : $0.catalogLabel } ?? "NOT IN YOUR LIBRARY"
         return HStack(spacing: 12) {
             Text("▶")
                 .font(.system(size: 16))

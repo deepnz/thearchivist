@@ -15,13 +15,53 @@ struct TitleActions {
     /// The library's copy, or nil while the title is only a search result.
     var item: LibraryItem? { library.item(iTunesID: title.id) }
 
+    /// Whether it is wanted rather than owned.
+    var isWanted: Bool { item?.holding.isWanted == true }
+
     func isOn(_ list: Watchlist) -> Bool { list.contains(iTunesID: title.id) }
 
     // MARK: - Actions
 
+    /// Puts the title in the library as one that is owned.
     func addToLibrary() -> String {
-        library.add(title)
-        return "Added to your library."
+        guard isWanted else {
+            library.add(title)
+            return "Added to your library."
+        }
+        update { holding in
+            holding.isWanted = false
+            holding.targetPrice = nil
+        }
+        return "It’s yours. Moved from Wanted to your library."
+    }
+
+    /// Puts the title on the Wanted shelf, or takes it off again.
+    func toggleWanted() -> String {
+        if isWanted { return removeFromLibrary() }
+        library.add(title, isWanted: true)
+        update { $0.isWanted = true }
+        return "Wanted. Its price is on your Wanted shelf."
+    }
+
+    /// Changes what its owner keeps about it.
+    func update(_ change: (inout Holding) -> Void) {
+        guard let item else { return }
+        library.update(item.id) { change(&$0.holding) }
+    }
+
+    /// Gives it one to five stars. The number it has already takes them off.
+    func rate(_ stars: Int) {
+        update { $0.stars = $0.stars == stars ? nil : stars }
+    }
+
+    func toggle(_ disc: Disc) {
+        update { holding in
+            if holding.discs.contains(disc) {
+                holding.discs.removeAll { $0 == disc }
+            } else {
+                holding.discs = Disc.allCases.filter { holding.discs.contains($0) || $0 == disc }
+            }
+        }
     }
 
     /// Puts the title on a list, or takes it off.
@@ -47,7 +87,10 @@ struct TitleActions {
     func toggleWatched() -> String {
         let isNew = item == nil
         let id = library.add(title).id
-        library.update(id) { $0.watched.toggle() }
+        library.update(id) { item in
+            item.watched.toggle()
+            item.holding.lastWatched = item.watched ? Date() : nil
+        }
         if isNew { return "Added to your library, marked watched." }
         return item?.watched == true ? "Marked watched." : "Marked unwatched."
     }
@@ -77,21 +120,27 @@ struct TitleActions {
     /// deleted, it returns to all of them.
     func removeFromLibrary() -> String {
         guard let item else { return "" }
+        let wasWanted = item.holding.isWanted
         let lists = watchlists.lists(containing: title.id)
         for list in lists { watchlists.take(title.id, off: list.id) }
         let (id, watchlists) = (title.id, watchlists)
         library.remove(item) {
             for list in lists { watchlists.add(id, to: list.id) }
         }
-        return "Removed from your library."
+        return wasWanted ? "Taken off Wanted." : "Removed from your library."
     }
 
     // MARK: - Wording
 
     /// What the library button does.
     var libraryHint: String {
-        item == nil ? "Gives it a catalogue number and a place in your library."
-                    : "Removes it from your library."
+        if isWanted { return "Moves it from Wanted to the titles you own." }
+        return item == nil ? "You own it: gives it a catalogue number and a place in your library."
+                           : "Removes it from your library."
+    }
+
+    var wantedHint: String {
+        isWanted ? "Takes it off your Wanted shelf." : "Puts it on your Wanted shelf, and watches its price."
     }
 
     /// What the watched button does besides what its name says.
@@ -112,7 +161,7 @@ struct TitleActions {
 
     /// Asks before removing, naming the lists the title would leave.
     var removalQuestion: String {
-        let places = ["your library"] + watchlists.lists(containing: title.id).map { "“\($0.name)”" }
+        let places = [isWanted ? "your Wanted shelf" : "your library"] + watchlists.lists(containing: title.id).map { "“\($0.name)”" }
         return "“\(title.title)” will leave \(places.formatted(.list(type: .and)))."
     }
 }

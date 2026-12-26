@@ -48,6 +48,16 @@ nonisolated struct iTunesResult: CatalogueTitle, Identifiable, Hashable {
     var minutes: Int? = nil
     /// How many episodes a season has.
     var episodes: Int? = nil
+    /// Today's price in HD, or in SD where it has no other. Nil when it is not
+    /// for sale.
+    var price: Double? = nil
+    var currency: String? = nil
+    /// A film's director, or the show a season belongs to.
+    var maker: String? = nil
+    /// The show, as Apple numbers it.
+    var showID: String? = nil
+    /// The set of films it is also sold in.
+    var bundle: FilmBundle? = nil
 
     /// The tags it gets when it is added.
     var tags: [String] { genre.map { Genre.tags(from: [$0]) } ?? [] }
@@ -90,6 +100,8 @@ nonisolated extension iTunesResult: Decodable {
         case artworkUrl100, primaryGenreName
         case longDescription, shortDescription, contentAdvisoryRating
         case trackTimeMillis, trackCount
+        case artistName, artistId, currency
+        case trackPrice, trackHdPrice, collectionPrice, collectionHdPrice
     }
 
     init(from decoder: Decoder) throws {
@@ -172,5 +184,20 @@ nonisolated extension iTunesResult: Decodable {
         minutes = number(.trackTimeMillis).map { Int((Double($0) / 60_000).rounded()) }
         // On a film bundle this counts the films in it.
         episodes = type == .series ? number(.trackCount) : nil
+
+        // The store writes -1 for a title it does not sell.
+        func amount(_ key: CodingKeys) -> Double? {
+            guard let value = try? c.decodeIfPresent(Double.self, forKey: key) else { return nil }
+            return value > 0 ? value : nil
+        }
+        let setPrice = amount(.collectionHdPrice) ?? amount(.collectionPrice)
+        let isFilmByItself = type == .film && trackId != nil
+        price = isFilmByItself ? amount(.trackHdPrice) ?? amount(.trackPrice) : setPrice
+        currency = text(.currency)
+        maker = text(.artistName)
+        showID = type == .series ? number(.artistId).map(String.init) : nil
+        if isFilmByItself, let collectionId, let collectionName, (number(.trackCount) ?? 0) > 1 {
+            bundle = FilmBundle(id: "\(collectionId)", name: collectionName, price: setPrice)
+        }
     }
 }

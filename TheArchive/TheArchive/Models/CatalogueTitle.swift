@@ -60,7 +60,7 @@ nonisolated struct SeasonTitle: Equatable {
     init(_ title: String, type: MediaType) {
         // "Season 3" needs no comma before it. The other words do, or "World
         // Series 2016" would lose half its name.
-        let pattern = #"(?i)(?:(?:[,:]|\s+[-–])\s+(?:(?:season|series|vol\.?|volume|book)\s+\d+|the complete (?:series|collection))|\s+season\s+\d+).*$"#
+        let pattern = #"(?i)(?:(?:[,:]|\s+[-–])\s+(?:(?:season|staffel|saison|stagione|temporada|series|vol\.?|volume|book)\s+\d+|the complete (?:series|collection))|\s+(?:season|staffel|saison|stagione|temporada)\s+\d+).*$"#
         guard type == .series,
               let range = title.range(of: pattern, options: .regularExpression),
               range.lowerBound > title.startIndex

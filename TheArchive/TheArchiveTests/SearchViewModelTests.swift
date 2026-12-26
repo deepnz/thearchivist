@@ -252,7 +252,7 @@ final class SearchViewModelTests: XCTestCase {
             if i.isMultiple(of: 3) { vm.searchNow() }
             await clock.advance(by: 1.3)
         }
-        for service in SearchPacer.Service.allCases {
+        for service in SearchPacer.Service.behindSearch {
             let times = asked[service] ?? []
             XCTAssertGreaterThan(times.count, service.limit, "the test reached the limit")
             for first in times {

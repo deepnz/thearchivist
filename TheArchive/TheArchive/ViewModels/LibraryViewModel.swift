@@ -4,8 +4,8 @@ import Network
 
 // The library's own sections. Hashable so it can key a @FocusState binding in
 // the sidebar.
-enum TypeFilter: Hashable, CaseIterable {
-    case all, film, series
+nonisolated enum TypeFilter: Hashable, CaseIterable {
+    case all, film, series, wanted
 
     /// Its name in the sidebar, and above the grid.
     var title: String {
@@ -13,6 +13,7 @@ enum TypeFilter: Hashable, CaseIterable {
         case .all:    return "All Titles"
         case .film:   return "Films"
         case .series: return "TV Shows"
+        case .wanted: return "Wanted"
         }
     }
 
@@ -22,6 +23,7 @@ enum TypeFilter: Hashable, CaseIterable {
         case .all:    return "titles"
         case .film:   return "films"
         case .series: return "TV shows"
+        case .wanted: return "wanted titles"
         }
     }
 }
@@ -34,10 +36,17 @@ struct LibraryPage {
     /// The genre applied. Nil when the section has no title in the chosen one:
     /// applying it anyway would empty the grid, with no visible pill to clear it.
     let genre: String?
+    /// The decades its titles are from, newest first.
+    var decades: [Int] = []
+    /// Whether the section has titles that the filter or the genre hides.
+    var isNarrowed = false
 }
 
-enum SortOrder: CaseIterable {
-    case az, za, yearNewest, yearOldest, newestAdded
+nonisolated enum SortOrder: CaseIterable {
+    case az, za, yearNewest, yearOldest, newestAdded, lastWatched, stars, rating, shortest, cheapest
+
+    /// Whether it goes by what the services say about a title.
+    var needsFacts: Bool { [.rating, .shortest, .cheapest].contains(self) }
 
     /// Its name in the menu.
     var title: String {
@@ -47,6 +56,11 @@ enum SortOrder: CaseIterable {
         case .yearNewest:  return "Year: Newest"
         case .yearOldest:  return "Year: Oldest"
         case .newestAdded: return "Newest Added"
+        case .lastWatched: return "Last Watched"
+        case .stars:       return "My Stars"
+        case .rating:      return "IMDb Rating"
+        case .shortest:    return "Shortest"
+        case .cheapest:    return "Lowest Price"
         }
     }
 
@@ -58,6 +72,11 @@ enum SortOrder: CaseIterable {
         case .yearNewest:  return "NEWEST"
         case .yearOldest:  return "OLDEST"
         case .newestAdded: return "RECENT"
+        case .lastWatched: return "WATCHED"
+        case .stars:       return "STARS"
+        case .rating:      return "IMDB"
+        case .shortest:    return "SHORTEST"
+        case .cheapest:    return "PRICE"
         }
     }
 }
@@ -69,6 +88,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var selectedGenre: String? = nil
     @Published var searchQuery: String = ""
     @Published var sortOrder: SortOrder = .az
+    @Published var filter = LibraryFilter()
     @Published var isLoading: Bool = false
     /// Whether the store has been read, so that no titles means none.
     @Published private(set) var hasLoaded = false
@@ -89,6 +109,10 @@ final class LibraryViewModel: ObservableObject {
     /// A title that could not be removed and is back in the library. Cleared
     /// by the page that says so.
     @Published var removalFailure: LibraryItem? = nil
+
+    /// What the services say about the titles, for sorting and filtering by it.
+    /// The app sets it.
+    var facts: FactsViewModel? = nil
 
     private struct NotLoaded: Error {}
 
@@ -111,7 +135,13 @@ final class LibraryViewModel: ObservableObject {
         let genre: String?
         let query: String
         let order: SortOrder
+        let filter: LibraryFilter
+        /// Changes with the facts, and stays at 0 where they make no difference:
+        /// they arrive every few seconds while the library is being looked up.
+        let factsRevision: Int
         let hasFailed: Bool
+        /// Whether to take in everything, owned and wanted alike.
+        var isWhole = false
     }
 
     /// The last page made. Pages are drawn again at every move of focus, and
@@ -121,33 +151,42 @@ final class LibraryViewModel: ObservableObject {
     /// The page for a watchlist, or for the library section in `typeFilter`
     /// when no list is given. A list shows its films and TV shows together.
     func page(for list: Watchlist?, genre: String?) -> LibraryPage {
-        page(PageRequest(items: items, list: list, type: typeFilter, genre: genre,
-                         query: searchQuery, order: sortOrder, hasFailed: loadError != nil))
+        let needsFacts = sortOrder.needsFacts || filter.needsFacts
+        return page(PageRequest(items: items, list: list, type: typeFilter, genre: genre,
+                                query: searchQuery, order: sortOrder, filter: filter,
+                                factsRevision: needsFacts ? facts?.revision ?? 0 : 0,
+                                hasFailed: loadError != nil))
     }
 
     /// Every title, in the order the library is sorted in.
     var sortedTitles: [LibraryItem] {
         page(PageRequest(items: items, list: nil, type: .all, genre: nil,
-                         query: "", order: sortOrder, hasFailed: false)).titles
+                         query: "", order: sortOrder, filter: LibraryFilter(),
+                         factsRevision: sortOrder.needsFacts ? facts?.revision ?? 0 : 0,
+                         hasFailed: false, isWhole: true)).titles
     }
 
     private func page(_ request: PageRequest) -> LibraryPage {
         if let lastPage, lastPage.request == request { return lastPage.page }
-        let page = Self.makePage(request)
+        let page = Self.makePage(request, facts: facts?.facts ?? [:])
         lastPage = (request, page)
         return page
     }
 
-    private static func makePage(_ request: PageRequest) -> LibraryPage {
+    private static func makePage(_ request: PageRequest, facts: [String: TitleFacts]) -> LibraryPage {
         // The page then says that the library failed to load. Showing what was
         // added since would look like the rest had gone.
         guard !request.hasFailed else { return LibraryPage(titles: [], genres: [], genre: nil) }
-        let section = request.list.map { scope(request.items, to: $0) }
-            ?? filter(request.items, type: request.type, genre: nil, query: "")
-        let genres = genrePills(from: section)
+        let section = request.isWhole ? request.items
+            : request.list.map { scope(request.items, to: $0) } ?? self.section(request.items, request.type)
+        let filtered = request.filter.isActive
+            ? section.filter { request.filter.matches($0, facts[$0.iTunesID]) } : section
+        let genres = genrePills(from: filtered)
         let active = request.genre.flatMap { genres.contains($0) ? $0 : nil }
-        let titles = filter(section, type: .all, genre: active, query: request.query)
-        return LibraryPage(titles: sort(titles, by: request.order), genres: genres, genre: active)
+        let titles = filter(filtered, type: .all, genre: active, query: request.query)
+        return LibraryPage(titles: sort(titles, by: request.order, facts: facts), genres: genres, genre: active,
+                           decades: Set(section.compactMap { LibraryFilter.decade(of: $0.year) }).sorted(by: >),
+                           isNarrowed: titles.count < section.count)
     }
 
     func startMonitoring() {
@@ -172,7 +211,7 @@ final class LibraryViewModel: ObservableObject {
     /// Adds a title from the store, unless it is already in the library. The
     /// catalogue number follows when the store has handed one out.
     @discardableResult
-    func add(_ result: iTunesResult) -> LibraryItem {
+    func add(_ result: iTunesResult, isWanted: Bool = false) -> LibraryItem {
         // Checked and added in one step. The number used to be fetched first,
         // and pressing Add twice in those seconds added the title twice.
         if let existing = item(iTunesID: result.id) { return existing }
@@ -188,7 +227,8 @@ final class LibraryViewModel: ObservableObject {
             // rather than untagged. The title page can change it.
             genres: result.tags,
             watched: false,
-            dateAdded: Date()
+            dateAdded: Date(),
+            holding: Holding(isWanted: isWanted)
         )
         items.append(item)
         save(item.id)
@@ -281,6 +321,13 @@ final class LibraryViewModel: ObservableObject {
         return items.filter { ids.contains($0.iTunesID) }
     }
 
+    /// The titles in a section of the library. All but Wanted are what someone
+    /// owns: a shelf with films on it that are not there is no use.
+    nonisolated static func section(_ items: [LibraryItem], _ type: TypeFilter) -> [LibraryItem] {
+        guard type != .wanted else { return items.filter(\.holding.isWanted) }
+        return filter(items.filter { !$0.holding.isWanted }, type: type, genre: nil, query: "")
+    }
+
     nonisolated static func filter(_ items: [LibraryItem], type: TypeFilter, genre: String?, query: String) -> [LibraryItem] {
         items.filter { item in
             let matchesType: Bool = {
@@ -288,6 +335,7 @@ final class LibraryViewModel: ObservableObject {
                 case .all: return true
                 case .film: return item.type == .film
                 case .series: return item.type == .series
+                case .wanted: return item.holding.isWanted
                 }
             }()
             let matchesGenre = genre == nil || item.genres.contains(genre!)
@@ -296,8 +344,22 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
-    nonisolated static func sort(_ items: [LibraryItem], by order: SortOrder) -> [LibraryItem] {
+    nonisolated static func sort(_ items: [LibraryItem], by order: SortOrder,
+                                 facts: [String: TitleFacts] = [:]) -> [LibraryItem] {
         if case .newestAdded = order { return items.sorted { $0.dateAdded > $1.dateAdded } }
+
+        /// What it is sorted by, the lowest first. Nil goes last, in either case:
+        /// it means that nothing is known, not that there is little of it.
+        func key(_ item: LibraryItem) -> Double? {
+            switch order {
+            case .lastWatched: return item.holding.lastWatched.map { -$0.timeIntervalSince1970 }
+            case .stars:       return item.holding.stars.map { -Double($0) }
+            case .rating:      return facts[item.iTunesID]?.imdbRating.map { -$0 }
+            case .shortest:    return facts[item.iTunesID]?.minutes.map(Double.init)
+            case .cheapest:    return facts[item.iTunesID]?.price
+            default:           return nil
+            }
+        }
 
         // By what a card shows: the name, then the season. By the store's whole
         // titles, "Planet Earth, Series 1" came after "Planet Earth III".
@@ -305,11 +367,13 @@ final class LibraryViewModel: ObservableObject {
             let item: LibraryItem
             let name: String
             let season: Double
+            let key: Double
         }
         let entries = items.map { item in
             let title = SeasonTitle(item.title, type: item.type)
             // A complete-series set has no number and follows the seasons.
-            return Entry(item: item, name: title.show, season: title.order ?? .infinity)
+            return Entry(item: item, name: title.show, season: title.order ?? .infinity,
+                         key: key(item) ?? .infinity)
         }
         func isAhead(_ lhs: Entry, _ rhs: Entry) -> Bool {
             // Reads numbers as numbers, as the Finder does.
@@ -320,6 +384,7 @@ final class LibraryViewModel: ObservableObject {
             return (lhs.item.year, lhs.item.title) < (rhs.item.year, rhs.item.title)
         }
         return entries.sorted { lhs, rhs in
+            if lhs.key != rhs.key { return lhs.key < rhs.key }
             switch order {
             case .za:
                 return isAhead(rhs, lhs)

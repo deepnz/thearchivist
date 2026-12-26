@@ -25,6 +25,8 @@ server of mine in the middle.
 - Discover: something unwatched for tonight, films you own that have gained 4K, series and
   seasons to complete with what the rest cost, the people on your shelves, the store's
   lowest prices, and your collection in numbers
+- Trailers on every film's page, a mark on titles you own that Apple no longer sells, and a
+  wall of your posters for the room to look at
 - Import a list from your phone or computer, and save the library as a spreadsheet
 - Watched markers visible at a glance in the grid
 - Filter by type, genre, format, length, decade and watched, and sort ten ways

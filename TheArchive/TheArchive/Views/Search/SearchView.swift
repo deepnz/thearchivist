@@ -14,9 +14,12 @@ struct SearchView: View {
     @EnvironmentObject var searchVM: SearchViewModel
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
+    @EnvironmentObject var factsVM: FactsViewModel
 
     private enum Target: Hashable {
         case card(String)
+        /// A title in the library, found by its name or by who is in it.
+        case owned(String)
         case more(MediaType)
         case tryAgain
     }
@@ -79,6 +82,9 @@ struct SearchView: View {
                 .accessibilityLabel("Searching")
         case .results(let results):
             rows(results)
+        case .noMatches(let query) where !matches(query).isEmpty:
+            ScrollView { libraryRow(query).padding(.top, 10) }
+                .scrollClipDisabled()
         case .noMatches(let query):
             message("Nothing found for “\(query)”",
                     "Check the spelling, or try just the first word.")
@@ -142,6 +148,8 @@ struct SearchView: View {
                 ForEach(results.rows) { row in
                     resultRow(row, isFirst: row.id == results.rows.first?.id, query: results.query)
                 }
+                // Last, as someone here is mostly after what they do not have.
+                libraryRow(results.query)
             }
             .padding(.top, 10)
             .padding(.bottom, 60)
@@ -171,6 +179,37 @@ struct SearchView: View {
     private func entryPoint(_ results: SearchResults) -> Target? {
         if let lastCard, results.contains(lastCard) { return .card(lastCard) }
         return results.rows.first?.titles.first.map { .card($0.id) }
+    }
+
+    private func matches(_ query: String) -> [LibraryItem] {
+        Discovery.matches(query, in: libraryVM.items, facts: factsVM.facts)
+    }
+
+    /// The library's own titles that fit, which a search by an actor or a
+    /// director finds too.
+    @ViewBuilder
+    private func libraryRow(_ query: String) -> some View {
+        let items = matches(query)
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ArchiveSectionLabel("In your library")
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: ArchiveGrid.spacing) {
+                        ForEach(items) { item in
+                            Button { openTitle = iTunesResult(item) } label: {
+                                PosterCardView(item: item, facts: factsVM[item])
+                            }
+                            .buttonStyle(ArchivePosterButtonStyle())
+                            .focused($focus, equals: .owned(item.id))
+                        }
+                    }
+                    .padding(.vertical, 22)
+                }
+                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
+            }
+            .focusSection()
+        }
     }
 
     private func resultRow(_ row: SearchRow, isFirst: Bool, query: String) -> some View {

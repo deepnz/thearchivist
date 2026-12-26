@@ -5,6 +5,7 @@ import SwiftUI
 struct LibrarySectionView: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
+    @EnvironmentObject var factsVM: FactsViewModel
 
     let title: String
     /// The watchlist showing, or nil for a section of the library.
@@ -75,7 +76,7 @@ struct LibrarySectionView: View {
                           spacing: ArchiveGrid.rowSpacing) {
                     ForEach(page.titles) { item in
                         Button { openTitle(item) } label: {
-                            PosterCardView(item: item)
+                            PosterCardView(item: item, facts: factsVM[item])
                         }
                         .buttonStyle(ArchivePosterButtonStyle())
                         .focused(focus, equals: .poster(item.id))
@@ -141,6 +142,10 @@ struct LibrarySectionView: View {
                     .focused(focus, equals: .delete)
                     .accessibilityLabel("Delete \(list.name)")
                 }
+                if !page.titles.isEmpty || libraryVM.filter.isActive {
+                    filterMenu
+                        .focused(focus, equals: .filter)
+                }
                 if !page.titles.isEmpty {
                     sortMenu
                         .focused(focus, equals: .sort)
@@ -188,23 +193,56 @@ struct LibrarySectionView: View {
                 ForEach(SortOrder.allCases, id: \.self) { Text($0.title) }
             }
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 18))
-                Text(libraryVM.sortOrder.shortTitle)
-                    .font(ArchiveTheme.captionFont())
-                    .kerning(2)
-            }
-            .foregroundColor(ArchiveTheme.textMuted)
-            .padding(.horizontal, 22)
-            .frame(height: Self.buttonHeight)
-            .overlay(
-                RoundedRectangle(cornerRadius: 4)
-                    .strokeBorder(ArchiveTheme.border, lineWidth: 1)
-            )
+            menuLabel(libraryVM.sortOrder.shortTitle, icon: "arrow.up.arrow.down")
         }
         .buttonStyle(ArchiveFocusButtonStyle())
         .accessibilityLabel("Sort by \(libraryVM.sortOrder.title)")
+    }
+
+    /// Narrows the grid by what genres do not cover. It says what is applied,
+    /// in gold, as the titles it hides are otherwise easy to miss.
+    private var filterMenu: some View {
+        Menu {
+            if libraryVM.filter.isActive {
+                Button("Show Everything") { libraryVM.filter = LibraryFilter() }
+            }
+            choice("Watched", $libraryVM.filter.watched, LibraryFilter.Watched.allCases, \.title)
+            choice("Format", $libraryVM.filter.format, LibraryFilter.Format.allCases, \.title)
+            choice("Length", $libraryVM.filter.length, LibraryFilter.Length.allCases, \.title)
+            choice("Decade", $libraryVM.filter.decade, page.decades, LibraryFilter.name(ofDecade:))
+        } label: {
+            menuLabel(libraryVM.filter.summary?.uppercased() ?? "FILTER", icon: "line.3.horizontal.decrease",
+                      isActive: libraryVM.filter.isActive)
+        }
+        .buttonStyle(ArchiveFocusButtonStyle())
+        .accessibilityLabel(libraryVM.filter.summary.map { "Filter: \($0)" } ?? "Filter")
+    }
+
+    private func choice<Value: Hashable>(_ title: String, _ selection: Binding<Value?>, _ values: [Value],
+                                         _ name: @escaping (Value) -> String) -> some View {
+        Picker(title, selection: selection) {
+            Text("Any").tag(Value?.none)
+            ForEach(values, id: \.self) { Text(name($0)).tag(Value?.some($0)) }
+        }
+        .pickerStyle(.menu)
+    }
+
+    private func menuLabel(_ text: String, icon: String, isActive: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 18))
+            Text(text)
+                .font(ArchiveTheme.captionFont())
+                .kerning(2)
+                .lineLimit(1)
+        }
+        .foregroundColor(isActive ? ArchiveTheme.accent : ArchiveTheme.textMuted)
+        .padding(.horizontal, 22)
+        .frame(height: Self.buttonHeight)
+        .overlay(
+            RoundedRectangle(cornerRadius: 4)
+                .strokeBorder(isActive ? ArchiveTheme.accent.opacity(0.7) : ArchiveTheme.border, lineWidth: 1)
+        )
     }
 
     // MARK: - Messages
@@ -245,6 +283,11 @@ struct LibrarySectionView: View {
                     .font(ArchiveTheme.calloutFont())
                     .foregroundColor(ArchiveTheme.textMuted)
                 emptyButton("Try Again", icon: "arrow.clockwise", action: libraryVM.reload)
+            } else if page.isNarrowed {
+                emptyMessage("Nothing matches the filter", "The titles are still here, just not shown.")
+                emptyButton("Show Everything", icon: "line.3.horizontal.decrease") {
+                    libraryVM.filter = LibraryFilter()
+                }
             } else if list != nil {
                 emptyMessage("Nothing on this list yet", "Pick some titles from your library.")
                 emptyButton("Add Titles", icon: "plus", action: actions.addTitles)
@@ -253,7 +296,10 @@ struct LibrarySectionView: View {
                 // on to Search from here. A library of films still has an
                 // empty TV Shows section, and "nothing here yet" there would
                 // read as though the films had gone.
-                if libraryVM.items.isEmpty {
+                if libraryVM.typeFilter == .wanted {
+                    emptyMessage("Nothing wanted yet",
+                                 "Find a title in Search and choose Want It. Its price shows here, and turns gold when it drops.")
+                } else if libraryVM.items.isEmpty {
                     emptyMessage("Nothing here yet", "Search Apple TV to add your first title.")
                 } else {
                     emptyMessage("No \(libraryVM.typeFilter.noun) yet", "Search Apple TV to add one.")

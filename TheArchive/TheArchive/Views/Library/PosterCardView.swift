@@ -12,14 +12,18 @@ struct PosterCardView: View {
     /// Whether the title is picked, where cards are picked rather than opened.
     var isPicked: Bool? = nil
 
+    /// What is known about it, for the price and for 4K.
+    var facts: TitleFacts? = nil
+
     private var marksLibrary = false
 
     /// Behind anything in a corner. Some posters are nearly white there.
     private static let backing = Color.black.opacity(0.82)
 
     /// A title in the library.
-    init(item: LibraryItem, isPicked: Bool? = nil) {
+    init(item: LibraryItem, isPicked: Bool? = nil, facts: TitleFacts? = nil) {
         title = item
+        self.facts = facts
         self.item = item
         self.isPicked = isPicked
     }
@@ -29,6 +33,7 @@ struct PosterCardView: View {
         title = result
         self.item = item
         marksLibrary = true
+        facts = TitleFacts(price: result.price, currency: result.currency)
     }
 
     var body: some View {
@@ -63,11 +68,19 @@ struct PosterCardView: View {
                         // Opposite the title rather than top right, where the
                         // genre is. An eye, since a check says that a title is
                         // picked, or in the library.
-                        if item?.watched == true {
-                            Image(systemName: "eye.fill")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundColor(ArchiveTheme.accent)
-                                .shadow(color: .black.opacity(0.9), radius: 3)
+                        VStack(alignment: .trailing, spacing: 6) {
+                            if facts?.has4K == true {
+                                Text("4K")
+                                    .font(ArchiveTheme.monoFont(size: 18).weight(.bold))
+                                    .foregroundColor(ArchiveTheme.textPrimary)
+                                    .shadow(color: .black.opacity(0.9), radius: 3)
+                            }
+                            if item?.watched == true {
+                                Image(systemName: "eye.fill")
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundColor(ArchiveTheme.accent)
+                                    .shadow(color: .black.opacity(0.9), radius: 3)
+                            }
                         }
                     }
                 }
@@ -109,10 +122,10 @@ struct PosterCardView: View {
         if let item {
             HStack(spacing: 6) {
                 if marksLibrary {
-                    Image(systemName: "checkmark")
+                    Image(systemName: isWanted ? "bookmark.fill" : "checkmark")
                         .font(.system(size: 14, weight: .heavy))
                 }
-                Text(item.catalogLabel)
+                Text(isWanted ? "WANTED" : item.catalogLabel)
                     .font(ArchiveTheme.monoFont(size: marksLibrary ? 18 : ArchiveTheme.badgeSize)
                         .weight(marksLibrary ? .bold : .regular))
                     .kerning(1)
@@ -137,7 +150,21 @@ struct PosterCardView: View {
                 // Inside the ring, which it must not show around.
                 .background(Circle().fill(Self.backing).padding(3))
                 .shadow(color: .black.opacity(0.9), radius: 4)
-        } else if !marksLibrary, let genre = item?.genres.first {
+        } else if marksLibrary || isWanted {
+            // What matters about a title someone does not own yet. Gold when it
+            // is down to a price worth buying at.
+            if item == nil || isWanted, let price = facts?.priceText {
+                let isGood = item?.isWorthBuying(facts) == true
+                Text(price)
+                    .font(ArchiveTheme.monoFont(size: 19).weight(.bold))
+                    .foregroundColor(isGood ? .black : ArchiveTheme.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .frame(height: 28)
+                    .background(isGood ? ArchiveTheme.accent : Self.backing)
+            }
+        } else if let genre = item?.genres.first {
             // Truncates rather than colliding with the catalogue ID when a
             // custom genre runs long.
             Text(genre.uppercased())
@@ -154,9 +181,18 @@ struct PosterCardView: View {
         }
     }
 
+    private var isWanted: Bool { item?.holding.isWanted == true }
+
     private var spokenLabel: String {
         var label = title.spokenDescription
-        if marksLibrary, item != nil { label += ", in your library" }
+        if isWanted {
+            label += ", wanted"
+        } else if marksLibrary, item != nil {
+            label += ", in your library"
+        }
+        if item == nil || isWanted, let price = facts?.priceText { label += ", \(price)" }
+        if item?.isWorthBuying(facts) == true { label += ", a good price" }
+        if facts?.has4K == true { label += ", 4K" }
         if item?.watched == true { label += ", watched" }
         return label
     }

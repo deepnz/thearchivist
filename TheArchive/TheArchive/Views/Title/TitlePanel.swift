@@ -16,22 +16,46 @@ struct TitlePanel: View {
     let isUnsaved: Bool
 
     let onLibrary: () -> Void
+    let onWanted: () -> Void
+    let onCopy: () -> Void
     let onList: (Watchlist) -> Void
     let onNewList: () -> Void
     let onTryAgain: () -> Void
 
     var body: some View {
-        let isInLibrary = actions.item != nil
+        let isOwned = actions.item != nil && !actions.isWanted
 
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: onLibrary) {
-                ArchiveButtonLabel(title: isInLibrary ? "In Your Library" : "Add to Library",
-                                   systemImage: isInLibrary ? "checkmark" : "plus",
-                                   isFilled: !isInLibrary, expands: true)
+            VStack(spacing: 16) {
+                Button(action: onLibrary) {
+                    ArchiveButtonLabel(title: isOwned ? "In Your Library" : actions.isWanted ? "I Own It Now" : "Add to Library",
+                                       systemImage: isOwned || actions.isWanted ? "checkmark" : "plus",
+                                       isFilled: !isOwned, expands: true)
+                }
+                .buttonStyle(.archiveLabel(isFilled: !isOwned))
+                .focused(focus, equals: .library)
+                .accessibilityHint(actions.libraryHint)
+
+                // What there is to say about a title depends on whether it is
+                // owned, so this place serves for both.
+                if isOwned {
+                    Button(action: onCopy) {
+                        ArchiveButtonLabel(title: copyTitle, systemImage: "square.and.pencil", expands: true)
+                    }
+                    .buttonStyle(.archiveLabel())
+                    .focused(focus, equals: .copy)
+                    .accessibilityHint("Your stars, discs, price paid and notes.")
+                } else {
+                    Button(action: onWanted) {
+                        ArchiveButtonLabel(title: actions.isWanted ? "Wanted" : "Want It",
+                                           systemImage: actions.isWanted ? "bookmark.fill" : "bookmark", expands: true)
+                    }
+                    .buttonStyle(.archiveLabel())
+                    .focused(focus, equals: .wanted)
+                    .accessibilityAddTraits(.isToggle)
+                    .accessibilityHint(actions.wantedHint)
+                }
             }
-            .buttonStyle(.archiveLabel(isFilled: !isInLibrary))
-            .focused(focus, equals: .library)
-            .accessibilityHint(actions.libraryHint)
             .padding(24)
 
             Text("WATCHLISTS")
@@ -81,6 +105,10 @@ struct TitlePanel: View {
         .background(ArchiveTheme.surface)
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ArchiveTheme.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var copyTitle: String {
+        actions.item?.holding.stars.map { "My Copy " + String(repeating: "★", count: $0) } ?? "My Copy"
     }
 
     private func row(_ name: String, icon: String, tint: Color, text: Color) -> some View {

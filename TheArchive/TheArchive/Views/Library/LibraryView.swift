@@ -6,7 +6,7 @@ enum LibraryFocus: Hashable {
     /// A row of the sidebar.
     case section(TypeFilter), list(String), newList
     case poster(String)
-    case addTitles, rename, delete, sort
+    case addTitles, rename, delete, filter, sort
     /// The button in a section that has nothing to show.
     case emptyAction
 }
@@ -19,6 +19,8 @@ enum LibraryFocus: Hashable {
 struct LibraryView: View {
     @EnvironmentObject var libraryVM: LibraryViewModel
     @EnvironmentObject var watchlistVM: WatchlistViewModel
+    // Observed for the sort orders and filters that go by the facts.
+    @EnvironmentObject var factsVM: FactsViewModel
 
     /// Switches to the Search tab, to find something for the given list, or
     /// for the library when there is none.
@@ -59,6 +61,7 @@ struct LibraryView: View {
         let type: TypeFilter
         let genre: String?
         let order: SortOrder
+        let filter: LibraryFilter
     }
 
     var body: some View {
@@ -107,7 +110,7 @@ struct LibraryView: View {
         .onChange(of: focus) { _, target in focusMoved(to: target) }
         .onChange(of: page.titles.map(\.id)) { old, new in titlesChanged(from: old, to: new) }
         .onChange(of: Showing(listID: list?.id, type: libraryVM.typeFilter, genre: page.genre,
-                              order: libraryVM.sortOrder)) { _, _ in lastPoster = nil }
+                              order: libraryVM.sortOrder, filter: libraryVM.filter)) { _, _ in lastPoster = nil }
         .onChange(of: returns) { _, _ in returnedFromSearch() }
         .onChange(of: isEmptyLibrary, initial: true) { _, isEmpty in
             // A new library opens on the one thing there is to do, unless
